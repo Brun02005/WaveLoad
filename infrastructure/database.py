@@ -231,6 +231,12 @@ class DatabaseManager:
             )
             """
         )
+        # Las primeras bases se crearon sin estas dos columnas.
+        existing = {row[1] for row in conn.execute("PRAGMA table_info(track_cues)").fetchall()}
+        if "label" not in existing:
+            conn.execute("ALTER TABLE track_cues ADD COLUMN label TEXT NOT NULL DEFAULT ''")
+        if "origin" not in existing:
+            conn.execute("ALTER TABLE track_cues ADD COLUMN origin TEXT NOT NULL DEFAULT 'manual'")
 
     def _migrate_collections_schema(self, conn: sqlite3.Connection):
         """Migration: create the Collections engine schema (tags + queries).

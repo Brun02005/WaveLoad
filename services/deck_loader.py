@@ -11,6 +11,7 @@ from typing import Callable, Optional
 
 import numpy as np
 
+from services.auto_cue_service import analyze_structure
 from services.beatgrid_service import BeatGrid, estimate_grid
 from services.mix_engine import SAMPLE_RATE
 
@@ -24,7 +25,7 @@ _BODY_SECONDS = 60.0
 
 @dataclass(frozen=True)
 class Waveform:
-    rate: int
+    rate: float            # puntos por segundo reales, con decimales
     full: np.ndarray       # 0..1, todo el espectro
     lows: np.ndarray       # 0..1, sólo graves: ahí se ven los bombos
 
@@ -36,6 +37,7 @@ class LoadedTrack:
     grid: BeatGrid
     key: Optional[str]
     waveform: Waveform
+    suggestions: tuple = ()    # dónde irían los cues automáticos
 
 
 def _known_float(value) -> Optional[float]:
@@ -61,7 +63,9 @@ def build_waveform(mono: np.ndarray, sample_rate: int = SAMPLE_RATE) -> Waveform
     full_env = np.abs(mono[:usable]).reshape(-1, step).max(axis=1)
     low_env = np.abs(lows).reshape(-1, step).max(axis=1)
     scale = max(float(full_env.max()), 1e-6)
-    return Waveform(WAVEFORM_RATE, (full_env / scale).astype(np.float32),
+    # 44100 no se divide justo por 200: redondeado, el dibujo se iría corriendo respecto
+    # del audio, 68 ms a los 30 segundos y cada vez más.
+    return Waveform(sample_rate / step, (full_env / scale).astype(np.float32),
                     (low_env / scale).astype(np.float32))
 
 
@@ -102,4 +106,9 @@ def load_deck_track(row: dict, decode: Callable = _decode, resolve: Callable = _
         bpm = bpm or result.bpm
         key = key or result.key_camelot
     grid = estimate_grid(mono, SAMPLE_RATE, bpm_hint=bpm)
-    return LoadedTrack(row, samples, grid, key, build_waveform(mono))
+    suggestions = ()
+    if grid.is_reliable:
+        # También dice dónde empieza el compás: con eso las transiciones entran en el "uno".
+        structure = analyze_structure(mono, SAMPLE_RATE, grid)
+        grid, suggestions = structure.grid, structure.suggestions
+    return LoadedTrack(row, samples, grid, key, build_waveform(mono), suggestions)

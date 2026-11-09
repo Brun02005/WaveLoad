@@ -19,6 +19,8 @@ _LOWPASS_HZ = 160.0        # el bombo: el hi-hat a contratiempo no debe marcar e
 _PHASE_RESOLUTION = 0.002  # segundos por casillero
 _SMOOTH_SECONDS = 0.012    # más largo que un ciclo de bombo, para no medir su vibración
 _ATTACK_LEVEL = 0.35       # dónde empieza el golpe, respecto de su pico
+_CLICK_LOOKBACK = 0.04     # el clic del bombo llega antes que sus graves, hasta esto
+_CLICK_SMOOTH = 0.003
 _SEARCH_SPAN = 0.012       # ±1,2 % alrededor del tempo de partida
 _SEARCH_STEPS = 121
 _REFINE_STEPS = 41
@@ -49,7 +51,7 @@ class BeatGrid:
 
     def snap(self, seconds: float) -> float:
         """El beat más cercano a ese instante, dentro del tema."""
-        return max(self.first_beat, self.time_of(round(self.beat_at(seconds))))
+        return max(self.first_beat % self.period, self.time_of(round(self.beat_at(seconds))))
 
 
 def _golpes(mono: np.ndarray, sample_rate: int, lowpass_hz: Optional[float]) -> np.ndarray:
@@ -122,7 +124,26 @@ def _attack_offset(mono: np.ndarray, sample_rate: int, bpm: float, phase_seconds
     before = np.flatnonzero(smooth[:peak] < level)
     attack = int(before[-1]) + 1 if before.size else peak
     # El suavizado adelanta el ataque la mitad de su ancho.
-    return (attack + width / 2 - half) / sample_rate
+    attack = int(attack + width / 2)
+
+    # Los graves tardan en subir, y el clic del bombo llega antes. Un cue tiene que
+    # arrancar ahí: si no, le corta el ataque al primer golpe.
+    full = np.abs(mono[(centers[:, None] + window[None, :])]).mean(axis=0)
+    click_width = max(1, int(_CLICK_SMOOTH * sample_rate))
+    full = np.convolve(full, np.ones(click_width) / click_width, mode="same")
+    start = max(0, attack - int(_CLICK_LOOKBACK * sample_rate))
+    if start < attack < full.size:
+        quiet = float(np.percentile(full, 20))
+        level = quiet + (float(full[attack]) - quiet) * _ATTACK_LEVEL
+        above = full[start:attack] >= level
+        if above.any():
+            if not above[0]:
+                # La primera vez que sube: entre el clic y el cuerpo puede haber un hueco.
+                attack = start + int(np.argmax(above)) + click_width // 2
+            elif not above.all():
+                # Venía sonando otra cosa: el golpe es lo que sube después de su último bache.
+                attack = start + int(np.flatnonzero(~above)[-1]) + 1 + click_width // 2
+    return (attack - half) / sample_rate
 
 
 def estimate_grid(mono: np.ndarray, sample_rate: int, bpm_hint: Optional[float] = None) -> BeatGrid:

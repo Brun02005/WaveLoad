@@ -7,7 +7,7 @@ en línea todavía no tiene dónde guardarlos, y duran mientras esté cargado.
 
 from typing import Optional
 
-from domain.cues import Cue, HOT, HOT_SLOTS, MEMORY
+from domain.cues import AUTO, Cue, HOT, HOT_SLOTS, MANUAL, MEMORY
 
 # Marcar otra memoria a esta distancia sería marcar el mismo lugar.
 _SAME_PLACE_SECONDS = 0.05
@@ -32,11 +32,14 @@ class TrackCues:
     def memories(self) -> list:
         return sorted((c for c in self._cues if c.kind == MEMORY), key=lambda c: c.position)
 
-    def set_hot(self, slot: int, position: float) -> Cue:
+    def has_automatic(self) -> bool:
+        return any(c.origin == AUTO for c in self._cues)
+
+    def set_hot(self, slot: int, position: float, label: str = "", origin: str = MANUAL) -> Cue:
         if not 0 <= slot < HOT_SLOTS:
             raise ValueError(f"Hot cue fuera de rango: {slot}")
-        cue = self.repository.set_hot(self.track_id, slot, position) if self.repository \
-            else Cue(HOT, position, slot)
+        cue = self.repository.set_hot(self.track_id, slot, position, label, origin) if self.repository \
+            else Cue(HOT, position, slot, None, label, origin)
         self._cues = [c for c in self._cues if not (c.kind == HOT and c.slot == slot)] + [cue]
         return cue
 
@@ -45,14 +48,37 @@ class TrackCues:
         if cue is not None:
             self._remove(cue)
 
-    def add_memory(self, position: float) -> Optional[Cue]:
+    def add_memory(self, position: float, label: str = "", origin: str = MANUAL) -> Optional[Cue]:
         """None si ya hay una en ese lugar."""
         if any(abs(c.position - position) < _SAME_PLACE_SECONDS for c in self.memories()):
             return None
-        cue = self.repository.add_memory(self.track_id, position) if self.repository \
-            else Cue(MEMORY, position)
+        cue = self.repository.add_memory(self.track_id, position, label, origin) if self.repository \
+            else Cue(MEMORY, position, None, None, label, origin)
         self._cues.append(cue)
         return cue
+
+    def apply_suggestions(self, suggestions) -> tuple:
+        """Marca lo que propuso el análisis, sin tocar lo del usuario. Vuelve a empezar
+        de cero con lo automático. Devuelve (agregados, salteados por estar ocupados)."""
+        self.clear_automatic()
+        added = skipped = 0
+        for suggestion in suggestions:
+            if suggestion.kind == HOT:
+                if self.hot(suggestion.slot) is not None:
+                    skipped += 1
+                    continue
+                self.set_hot(suggestion.slot, suggestion.position, suggestion.label, AUTO)
+                added += 1
+            elif self.add_memory(suggestion.position, suggestion.label, AUTO):
+                added += 1
+            else:
+                skipped += 1
+        return added, skipped
+
+    def clear_automatic(self) -> None:
+        if self.repository:
+            self.repository.delete_automatic(self.track_id)
+        self._cues = [c for c in self._cues if c.origin != AUTO]
 
     def remove_memory(self, cue: Cue) -> None:
         self._remove(cue)

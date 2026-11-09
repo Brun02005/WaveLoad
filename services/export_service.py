@@ -37,7 +37,7 @@ def _rekordbox_location(path: str) -> str:
 def _position_marks(cues) -> str:
     """Num es el botón del hot cue (0 a 7) o -1 si es una memoria."""
     return "".join(
-        f'\n      <POSITION_MARK Name="" Type="0" Start="{cue.position:.3f}" '
+        f'\n      <POSITION_MARK Name={_sx.quoteattr(cue.label)} Type="0" Start="{cue.position:.3f}" '
         f'Num="{cue.slot if cue.slot is not None else -1}"/>'
         for cue in cues
     )
