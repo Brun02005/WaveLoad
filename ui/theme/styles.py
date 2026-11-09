@@ -1,7 +1,7 @@
 """
 ui/theme/styles.py
 ==================
-WaveLoad 5 Design System — Centralized QSS Stylesheet Generator
+WaveLoad Design System — Centralized QSS Stylesheet Generator
 
 Produces the complete application-level stylesheet from design tokens
 (colors, typography, spacing). This replaces all inline setStyleSheet()
@@ -19,7 +19,6 @@ Usage:
 from ui.theme.colors import (
     ACCENT, ACCENT_HOVER, ACCENT_MUTED, ACCENT_SOFT, ACCENT_LINE,
     DANGER_SOFT, DANGER_LINE,
-    PRIMARY_GREEN, PRIMARY_GREEN_HOVER, PRIMARY_GREEN_MUTED,
     PRIMARY_ORANGE, PRIMARY_RED, PRIMARY_RED_HOVER,
     SURFACE_BASE, SURFACE_1, SURFACE_2, SURFACE_3, SURFACE_4, SURFACE_5,
     BORDER_SUBTLE, BORDER_DEFAULT, BORDER_STRONG, BORDER_FOCUS,
@@ -131,16 +130,11 @@ def build_application_stylesheet() -> str:
         QLabel#wl_toolbarTitle {{
             color: {TEXT_PRIMARY};
             font-size: {FONT_SIZE_MD + 1}px;
-            font-weight: 600;
+            font-weight: 700;
         }}
         QWidget#wl_sidebar {{
             background-color: {SURFACE_1};
             border-right: 1px solid {BORDER_SUBTLE};
-        }}
-        QLabel#wl_logoLabel {{
-            color: {TEXT_PRIMARY};
-            font-size: {FONT_SIZE_LG + 1}px;
-            font-weight: 700;
         }}
         QLabel#wl_navSection {{
             color: {TEXT_MUTED};
@@ -230,7 +224,7 @@ def build_application_stylesheet() -> str:
             background-color: {ACCENT};
             border: none;
             color: {TEXT_INVERSE};
-            font-weight: 600;
+            font-weight: 700;
             font-size: {FONT_SIZE_BASE + 1}px;
             padding: 0px 18px;
         }}
@@ -588,7 +582,7 @@ def build_application_stylesheet() -> str:
          * ================================================================ */
         QLabel#wl_title {{
             font-size: {FONT_SIZE_LG + 2}px;
-            font-weight: 600;
+            font-weight: 700;
             color: {TEXT_PRIMARY};
         }}
         QLabel#wl_subtitle {{
@@ -642,7 +636,7 @@ def build_application_stylesheet() -> str:
         }}
         QLabel#wl_contextTitle {{
             font-size: {FONT_SIZE_LG}px;
-            font-weight: 600;
+            font-weight: 700;
             color: {TEXT_PRIMARY};
         }}
         QLabel#wl_contextSubtitle {{
@@ -709,7 +703,7 @@ class ComponentStyles:
                 font-size: {FONT_SIZE_BASE}px;
             }}
             QLabel#wl_percentLabel {{
-                color: {PRIMARY_GREEN};
+                color: {ACCENT};
                 font-weight: 800;
                 font-size: {FONT_SIZE_SM + 1}px;
             }}
@@ -787,7 +781,7 @@ class ComponentStyles:
                 background-color: {SURFACE_5};
             }}
             QPushButton#wl_summaryNewBtn {{
-                background-color: {PRIMARY_GREEN};
+                background-color: {ACCENT};
                 border: none;
                 color: {TEXT_INVERSE};
                 border-radius: 8px;
@@ -796,7 +790,7 @@ class ComponentStyles:
                 font-size: {FONT_SIZE_BASE}px;
             }}
             QPushButton#wl_summaryNewBtn:hover {{
-                background-color: {PRIMARY_GREEN_HOVER};
+                background-color: {ACCENT_HOVER};
             }}
         """
 

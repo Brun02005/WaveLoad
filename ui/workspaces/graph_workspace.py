@@ -23,7 +23,8 @@ from ui.workspaces.base_workspace import BaseWorkspace
 from ui.theme.colors import (
     ACCENT, ACCENT_MUTED, SURFACE_BASE, SURFACE_1, SURFACE_2, SURFACE_3, SURFACE_4,
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, BORDER_DEFAULT, BORDER_SUBTLE,
-    PRIMARY_ORANGE,
+    PRIMARY_ORANGE, TEXT_INVERSE,
+    GRAPH_COMMUNITY_COLORS, GRAPH_EDGE_MID, GRAPH_EDGE_LOW, GRAPH_EDGE_DIM,
 )
 from ui.theme.typography import FONT_FAMILY_PRIMARY, tabular
 from ui.theme.icons import Icons, icon, pixmap
@@ -192,11 +193,6 @@ class TrackListDelegate(QStyledItemDelegate):
 
 logger = logging.getLogger(__name__)
 
-_COMMUNITY_COLORS = [
-    "#16BEC6", "#7C6CF0", "#E2724A", "#4CAF6E", "#E0A83A", "#D4537E",
-    "#5B8DEF", "#3FBFA0", "#B57BE0", "#E0574A", "#8FB03A", "#4A9DE0",
-]
-
 _NODE_RADIUS = 18.0
 
 
@@ -204,8 +200,8 @@ def _edge_color(score: int) -> str:
     if score >= 90:
         return ACCENT
     if score >= 80:
-        return "#2b8f95"
-    return "#4a5058"
+        return GRAPH_EDGE_MID
+    return GRAPH_EDGE_LOW
 
 
 def _edge_width(score: int) -> float:
@@ -232,7 +228,7 @@ class EdgeItem(QGraphicsLineItem):
         elif self._state == "active":
             color, width, op = _edge_color(self.score), _edge_width(self.score) + 0.6, 0.95
         elif self._state == "dim":
-            color, width, op = "#2a2e34", 1.0, 0.25
+            color, width, op = GRAPH_EDGE_DIM, 1.0, 0.25
         else:
             color, width, op = _edge_color(self.score), _edge_width(self.score), 0.55
         pen = QPen(QColor(color))
@@ -340,7 +336,7 @@ class NodeItem(QGraphicsItem):
             painter.setPen(Qt.NoPen)
             painter.setBrush(QColor(ACCENT))
             painter.drawRoundedRect(badge, 4, 4)
-            painter.setPen(QColor("#08130d"))
+            painter.setPen(QColor(TEXT_INVERSE))
             bf = QFont(FONT_FAMILY_PRIMARY); bf.setPixelSize(9); bf.setBold(True)
             painter.setFont(bf)
             painter.drawText(badge, Qt.AlignCenter, letter)
@@ -351,7 +347,7 @@ class NodeItem(QGraphicsItem):
             painter.setPen(Qt.NoPen)
             painter.setBrush(QColor(ACCENT))
             painter.drawEllipse(QPointF(cx, cy), r2, r2)
-            painter.setPen(QColor("#08130d"))
+            painter.setPen(QColor(TEXT_INVERSE))
             of = QFont(FONT_FAMILY_PRIMARY); of.setPixelSize(10); of.setBold(True)
             painter.setFont(of)
             painter.drawText(QRectF(cx - r2, cy - r2, 2 * r2, 2 * r2),
@@ -802,7 +798,7 @@ class GraphWorkspace(BaseWorkspace):
         self._order_items.clear()   # scene.clear() already removed them
         for node_id in G.nodes():
             data = G.nodes[node_id]
-            color = _COMMUNITY_COLORS[communities.get(node_id, 0) % len(_COMMUNITY_COLORS)]
+            color = GRAPH_COMMUNITY_COLORS[communities.get(node_id, 0) % len(GRAPH_COMMUNITY_COLORS)]
             node = NodeItem(node_id, data, color, self._on_node_clicked, self._on_node_context)
             node.anchor_role = {i: r for r, i in self._anchors.items()}.get(node_id)
             x, y = self._positions.get(node_id, (0.0, 0.0))
