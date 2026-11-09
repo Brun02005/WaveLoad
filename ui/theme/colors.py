@@ -67,6 +67,9 @@ ACCENT_LINE = with_alpha(ACCENT, 0.45)
 CREAM_SOFT = with_alpha(BRAND_CREAM, 0.10)
 """Fondo translúcido neutro (QSS): etiquetas que no son una acción."""
 
+HOVER_SOFT = with_alpha(BRAND_CREAM, 0.04)
+"""Hover apenas visible (QSS): filas y resultados de búsqueda."""
+
 PRIMARY_ORANGE = "#EFA63C"
 """Procesando, cola, operaciones en segundo plano, avisos."""
 

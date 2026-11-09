@@ -11,7 +11,9 @@ from PySide6.QtCore import QStringListModel, Qt, QTimer, Signal
 from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import QCompleter, QLabel, QLineEdit, QSizePolicy
 
-from ui.theme.colors import ACCENT, BORDER_DEFAULT, SURFACE_BASE, TEXT_MUTED, TEXT_PRIMARY
+from ui.theme.colors import (
+    ACCENT, BORDER_DEFAULT, HOVER_SOFT, SURFACE_BASE, TEXT_MUTED, TEXT_PRIMARY,
+)
 from ui.theme.icons import Icons, icon
 
 
@@ -61,7 +63,7 @@ class LibraryPicker(QLineEdit):
             f"QListView {{ background-color: {SURFACE_BASE}; color: {TEXT_PRIMARY}; "
             f"border: 1px solid {BORDER_DEFAULT}; padding: 4px; outline: 0; }}"
             f"QListView::item {{ padding: 6px 8px; }}"
-            f"QListView::item:selected {{ background-color: rgba(255, 255, 255, 0.04); color: {ACCENT}; }}"
+            f"QListView::item:selected {{ background-color: {HOVER_SOFT}; color: {ACCENT}; }}"
         )
         self.setCompleter(completer)
         completer.activated[str].connect(self._on_picked)
