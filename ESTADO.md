@@ -741,3 +741,32 @@ izquierda flexible (240–300), título del set con prioridad y la ayuda en un g
 Ventana mínima 1024×680 (antes 1280×760, más que una laptop 1080p al 125 %).
 Verificado con capturas a escala 1,25 y ventana mínima con el panel abierto.
 15 tests nuevos; 646 en verde.
+
+### 2026-11-09 — identidad visual nueva a partir del logo
+**Hecho:** logo redibujado en vector (`ui/theme/brand.py`) desde el PNG original, que queda
+en `brand/` junto con las copias en SVG. Paleta nueva en `colors.py`: negro, crema y lima,
+medidos del logo. Ícono del .exe regenerado, dibujado a cada tamaño
+(`tools/build_brand_assets.py`). El logo y el ícono de ventana se dibujan desde el código:
+`ui/waveload_icon.png` se borró y ya no se empaqueta. Sacados los colores literales que
+quedaban fuera del tema (teal viejo en grafo y etiquetas); los translúcidos se derivan con
+`with_alpha`, y se eliminaron los alias con nombre de color (`PRIMARY_GREEN`, `NEON_GREEN`,
+`TEXT_GREEN` y otros). 35 tests nuevos (`tests/test_brand.py`); 681 en verde.
+Pruebas visuales: `tools/visual_check.py` compara 17 capturas (pantallas, estados de
+descarga, diálogos, logo e ícono) con `tests/visual_baseline`. Es hermético: librería
+sintética fija y `QSettings` en un archivo temporal. Validado con 5 corridas estables y 7
+regresiones inyectadas, todas detectadas.
+
+**Decidido:**
+- El lima se reserva para la acción principal, lo activo, el progreso y el foco. Los datos
+  que se repiten por fila van en crema: las barras de energía en lima le ganaban al botón.
+- Un solo verde: `STATUS_VALID` es el lima. El estado siempre lleva también icono o texto.
+- El rectángulo pálido de la banda lima es parte del diseño y se reproduce con su corte
+  duro. El logo lleva ™ en lugar del ® del PNG original: la marca no está registrada.
+- Las pruebas visuales van fuera de pytest, que sigue sin Qt. Tolerancia de 1 nivel por
+  canal: con 12 no se detectaban cambios reales de tokens. Las referencias valen para esta
+  plataforma; en otra máquina hay que regenerarlas y comparar a ojo.
+- Inter sigue siendo la fuente de la interfaz. La palabra del logo es vector, no texto.
+
+**Sin verificar:** el .exe no se recompiló con estos cambios.
+**Pendiente:** conseguir el vector original del logo, si existe. Mientras tanto, la fuente
+de verdad es la reconstrucción de `ui/theme/brand.py`.
