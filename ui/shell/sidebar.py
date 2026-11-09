@@ -16,9 +16,11 @@ from ui.components.buttons import WLNavButton, WLSecondaryButton
 # Orden del flujo de trabajo: conseguir música, ordenarla, filtrarla, armar.
 NAV_ITEMS = (
     ("downloads", "Descargas", Icons.DOWNLOAD),
+    ("discover", "Descubrir", Icons.DISCOVER),
     ("library", "Librería", Icons.LIBRARY),
     ("collections", "Colecciones", Icons.COLLECTIONS),
     ("graph", "Grafo y sets", Icons.GRAPH),
+    ("console", "Consola", Icons.CONSOLE),
 )
 
 NAV_TITLES = {key: label for key, label, _ in NAV_ITEMS} | {"settings": "Ajustes"}

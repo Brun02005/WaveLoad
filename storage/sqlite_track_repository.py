@@ -44,9 +44,9 @@ class SqliteTrackRepository(TrackRepository):
                         source_url=excluded.source_url
                     ''',
                     (
-                        str(track.id), track.title, track.artist, track.album, 
+                        str(track.id), track.title, track.artist, track.album,
                         track.duration, track.created_at.isoformat(), track.updated_at.isoformat(),
-                        track.source_platform, track.source_playlist_name, 
+                        track.source_platform, track.source_playlist_name,
                         track.source_playlist_id, track.source_url
                     )
                 )
@@ -63,7 +63,7 @@ class SqliteTrackRepository(TrackRepository):
                             updated_at=excluded.updated_at
                         ''',
                         (
-                            str(asset.id), str(asset.track_id), asset.asset_type.name, 
+                            str(asset.id), str(asset.track_id), asset.asset_type.name,
                             str(asset.file_path), asset.created_at.isoformat(), asset.updated_at.isoformat()
                         )
                     )
@@ -77,7 +77,8 @@ class SqliteTrackRepository(TrackRepository):
         try:
             with self.db.get_connection() as conn:
                 row = conn.execute(
-                    "SELECT t.*, a.bpm AS a_bpm, a.musical_key AS a_key, a.energy_level AS a_energy "
+                    "SELECT t.*, a.bpm AS a_bpm, a.musical_key AS a_key, a.energy_level AS a_energy, "
+                    "a.spectral_cutoff_hz AS a_cutoff "
                     "FROM tracks t LEFT JOIN track_analysis a ON a.track_id = t.id WHERE t.id = ?",
                     (str(track_id),)
                 ).fetchone()
@@ -102,17 +103,18 @@ class SqliteTrackRepository(TrackRepository):
         try:
             with self.db.get_connection() as conn:
                 rows = conn.execute(
-                    "SELECT t.*, a.bpm AS a_bpm, a.musical_key AS a_key, a.energy_level AS a_energy "
+                    "SELECT t.*, a.bpm AS a_bpm, a.musical_key AS a_key, a.energy_level AS a_energy, "
+                    "a.spectral_cutoff_hz AS a_cutoff "
                     "FROM tracks t LEFT JOIN track_analysis a ON a.track_id = t.id"
                 ).fetchall()
                 for row in rows:
                     track = self._row_to_track(row)
-                    
+
                     # Load assets
                     asset_rows = conn.execute("SELECT * FROM track_assets WHERE track_id = ?", (str(track.id),)).fetchall()
                     for a_row in asset_rows:
                         track.assets.append(self._row_to_asset(a_row))
-                        
+
                     tracks.append(track)
             return tracks
         except Exception as e:
@@ -140,7 +142,7 @@ class SqliteTrackRepository(TrackRepository):
                     placeholders = ",".join("?" * len(chunk))
                     rows = conn.execute(
                         "SELECT t.*, a.bpm AS a_bpm, a.musical_key AS a_key, "
-                        "a.energy_level AS a_energy "
+                        "a.energy_level AS a_energy, a.spectral_cutoff_hz AS a_cutoff "
                         "FROM tracks t LEFT JOIN track_analysis a ON a.track_id = t.id "
                         f"WHERE t.id IN ({placeholders})",
                         chunk,
@@ -196,8 +198,10 @@ class SqliteTrackRepository(TrackRepository):
                 borrados += cursor.rowcount
             return borrados
 
-    def update_audio_path(self, track_id: str, new_path: str) -> bool:
+    def update_audio_path(self, track_id: str, new_path: str, asset_type=None) -> bool:
         """Apunta el asset de audio de un track a otra ruta (archivo movido).
+
+        ``asset_type``, si el archivo nuevo es de otro formato.
 
         Levanta ``ValueError`` si esa ruta ya pertenece a otro track: la
         columna es UNIQUE y dos tracks no pueden ser el mismo archivo.
@@ -205,9 +209,11 @@ class SqliteTrackRepository(TrackRepository):
         try:
             with self.db.get_connection() as conn:
                 cursor = conn.execute(
-                    "UPDATE track_assets SET file_path = ?, updated_at = ?"
+                    "UPDATE track_assets SET file_path = ?, updated_at = ?,"
+                    " asset_type = COALESCE(?, asset_type)"
                     " WHERE track_id = ? AND asset_type LIKE 'AUDIO%'",
-                    (new_path, datetime.now(timezone.utc).isoformat(), track_id),
+                    (new_path, datetime.now(timezone.utc).isoformat(),
+                     asset_type.name if asset_type else None, track_id),
                 )
                 return cursor.rowcount > 0
         except sqlite3.IntegrityError as exc:
@@ -223,21 +229,38 @@ class SqliteTrackRepository(TrackRepository):
             logger.error(f"Failed to check existence of {file_path}: {e}")
             return False
 
-    def save_analysis(self, track_id: uuid.UUID, bpm: float, key_camelot: str, energy: int) -> None:
-        """Upserts the musical analysis for a track into the track_analysis table."""
+    def save_quality(self, track_id: uuid.UUID, spectral_cutoff: Optional[float]) -> None:
+        """Guarda el corte de agudos medido, sin tocar BPM, clave ni energía."""
+        with self.db.get_connection() as conn:
+            conn.execute(
+                "INSERT INTO track_analysis (track_id, spectral_cutoff_hz, analyzed_at)"
+                " VALUES (?, ?, ?)"
+                " ON CONFLICT(track_id) DO UPDATE SET"
+                " spectral_cutoff_hz = excluded.spectral_cutoff_hz",
+                (str(track_id), spectral_cutoff, datetime.now(timezone.utc).isoformat()),
+            )
+
+    def save_analysis(self, track_id: uuid.UUID, bpm: float, key_camelot: str, energy: int,
+                      spectral_cutoff: Optional[float] = None) -> None:
+        """Upserts the musical analysis for a track into the track_analysis table.
+
+        Un corte que no se pudo medir no borra el que ya estaba.
+        """
         try:
             with self.db.get_connection() as conn:
                 conn.execute(
                     '''
-                    INSERT INTO track_analysis (track_id, bpm, musical_key, energy_level, analyzed_at)
-                    VALUES (?, ?, ?, ?, ?)
+                    INSERT INTO track_analysis
+                        (track_id, bpm, musical_key, energy_level, spectral_cutoff_hz, analyzed_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
                     ON CONFLICT(track_id) DO UPDATE SET
                         bpm=excluded.bpm,
                         musical_key=excluded.musical_key,
                         energy_level=excluded.energy_level,
+                        spectral_cutoff_hz=COALESCE(excluded.spectral_cutoff_hz, spectral_cutoff_hz),
                         analyzed_at=excluded.analyzed_at
                     ''',
-                    (str(track_id), bpm, key_camelot, energy,
+                    (str(track_id), bpm, key_camelot, energy, spectral_cutoff,
                      datetime.now(timezone.utc).isoformat())
                 )
                 conn.commit()
@@ -266,6 +289,7 @@ class SqliteTrackRepository(TrackRepository):
             bpm=row['a_bpm'] if has_analysis else None,
             key_camelot=row['a_key'] if has_analysis else None,
             energy=row['a_energy'] if has_analysis else None,
+            spectral_cutoff=row['a_cutoff'] if has_analysis else None,
         )
 
     def _row_to_asset(self, row) -> TrackAsset:

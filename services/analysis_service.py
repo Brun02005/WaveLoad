@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
+from services.quality_service import load_audio, measure_file
+
 logger = logging.getLogger(__name__)
 
 # Shaath key profiles (tuned for electronic/pop music in Ibrahim Shaath's
@@ -45,6 +47,7 @@ class AnalysisResult:
     key_camelot: str      # e.g. "8A"
     key_name: str         # e.g. "Am"
     energy: int           # coarse 1..10
+    spectral_cutoff: Optional[float] = None  # Hz; None si no se pudo medir
 
 
 class AnalysisService:
@@ -60,13 +63,33 @@ class AnalysisService:
         if not path.exists():
             raise FileNotFoundError(f"Audio file not found: {path}")
 
-        y, sr = librosa.load(str(path), sr=_TARGET_SR, mono=True, duration=_LOAD_SECONDS)
+        y, sr = load_audio(path, sr=_TARGET_SR, duration=_LOAD_SECONDS)
         if y.size == 0:
             raise ValueError("Decoded audio is empty.")
         # Trim the intro if the track is long enough to leave a usable body.
         skip = int(_SKIP_INTRO_SECONDS * sr)
         if y.size > skip + int(20 * sr):
             y = y[skip:]
+
+        base = AnalysisService.analyze_samples(y, sr)
+
+        # Se mide aparte, a la frecuencia original: el análisis trabaja a 22 kHz
+        # y ahí los agudos ya no existen. Que falle no invalida lo demás.
+        try:
+            cutoff = measure_file(path)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("No se pudo medir la calidad de %s: %s", path.name, e)
+            cutoff = None
+
+        return AnalysisResult(bpm=base.bpm, key_camelot=base.key_camelot, key_name=base.key_name,
+                              energy=base.energy, spectral_cutoff=cutoff)
+
+    @staticmethod
+    def analyze_samples(y, sr: int) -> AnalysisResult:
+        """BPM, tono y energía de audio ya decodificado a mono. Sirve también para un
+        pedazo de stream, sin archivo de por medio."""
+        import numpy as np  # noqa: PLC0415
+        import librosa  # noqa: PLC0415
 
         bpm = AnalysisService._estimate_bpm(y, sr, np)
         key_camelot, key_name = AnalysisService._estimate_key(y, sr, np, librosa)
@@ -75,8 +98,12 @@ class AnalysisService:
         rms = float(np.mean(librosa.feature.rms(y=y)))
         scaled = (rms - _RMS_MIN) / (_RMS_MAX - _RMS_MIN) * 9 + 1
         energy = int(max(1, min(10, round(scaled))))
-
         return AnalysisResult(bpm=bpm, key_camelot=key_camelot, key_name=key_name, energy=energy)
+
+    @staticmethod
+    def estimate_bpm(y, sr: int) -> float:
+        import numpy as np  # noqa: PLC0415
+        return AnalysisService._estimate_bpm(y, sr, np)
 
     @staticmethod
     def _estimate_bpm(y, sr, np) -> float:

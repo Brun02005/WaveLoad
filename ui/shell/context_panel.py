@@ -35,17 +35,17 @@ class ContextPanel(QWidget):
         self.setMinimumWidth(CONTEXT_PANEL_MIN_WIDTH)
         # Desktop layout: keep it fixed horizontally unless user drags splitter, expand vertically
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
-        
+
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        
+
         self.stack = QStackedWidget()
         layout.addWidget(self.stack)
-        
+
         self._build_empty_state()
         self._build_multi_state()
         self._build_track_detail()
-        
+
         self.show_empty_state()
 
     def _build_empty_state(self):
@@ -65,18 +65,18 @@ class ContextPanel(QWidget):
         self.page_track = QWidget()
         l = QVBoxLayout(self.page_track)
         l.setContentsMargins(0, 0, 0, 0)
-        
+
         # Make the details scrollable in case the window is short
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setStyleSheet("QScrollArea { border: none; background-color: transparent; }")
-        
+
         content_widget = QWidget()
         content_layout = QVBoxLayout(content_widget)
         content_layout.setContentsMargins(*MARGINS_CARD)
         content_layout.setSpacing(12)
         content_layout.setAlignment(Qt.AlignTop)
-        
+
         # 1. Header (Artwork + Title + Artist)
         self.artwork = QLabel()
         self.artwork.setAlignment(Qt.AlignCenter)
@@ -85,12 +85,12 @@ class ContextPanel(QWidget):
             f"background-color: {SURFACE_3}; border-radius: 12px;"
         )
         self.artwork.setFixedSize(220, 220)
-        
+
         art_l = QVBoxLayout()
         art_l.setAlignment(Qt.AlignCenter)
         art_l.addWidget(self.artwork)
         content_layout.addLayout(art_l)
-        
+
         self.title_label = QLabel("Título de la canción")
         self.title_label.setObjectName("wl_contextTitle")
         self.title_label.setWordWrap(True)
@@ -112,7 +112,7 @@ class ContextPanel(QWidget):
 
         # Separator
         self._add_separator(content_layout)
-        
+
         # 2. Musical Metadata (BPM, Key, Genre, Remix)
         self.row_remix = WLInfoRow("Remix:")
         self.row_genre = WLInfoRow("Género:")
@@ -120,7 +120,7 @@ class ContextPanel(QWidget):
         self.row_bpm = WLInfoRow("BPM:")
         self.row_key = WLInfoRow("Tono:")
         self.row_duration = WLInfoRow("Duración:")
-        
+
         content_layout.addWidget(self.row_remix)
         content_layout.addWidget(self.row_genre)
         content_layout.addWidget(self.row_tags)
@@ -150,36 +150,36 @@ class ContextPanel(QWidget):
 
         # 3. Technical Metadata (Format, Quality, Size)
         self.row_format = WLInfoRow("Formato:")
-        self.row_quality = WLInfoRow("Calidad:")
-        self.row_bitrate = WLInfoRow("Bitrate:")
+        self.row_quality = WLInfoRow("Calidad real:")
+        self.row_bitrate = WLInfoRow("El archivo dice:")
         self.row_samplerate = WLInfoRow("Frecuencia:")
         self.row_size = WLInfoRow("Tamaño:")
-        
+
         content_layout.addWidget(self.row_format)
         content_layout.addWidget(self.row_quality)
         content_layout.addWidget(self.row_bitrate)
         content_layout.addWidget(self.row_samplerate)
         content_layout.addWidget(self.row_size)
-        
+
         # Separator
         self._add_separator(content_layout)
-        
+
         # 4. System Metadata (Folder, Date, Status)
         self.row_album = WLInfoRow("Álbum:")
         self.row_folder = WLInfoRow("Ubicación:")
         self.row_date = WLInfoRow("Añadido:")
         self.row_status = WLInfoRow("Estado:")
-        
+
         content_layout.addWidget(self.row_album)
         content_layout.addWidget(self.row_folder)
         content_layout.addWidget(self.row_date)
         content_layout.addWidget(self.row_status)
-        
+
         content_layout.addStretch()
-        
+
         scroll.setWidget(content_widget)
         l.addWidget(scroll)
-        
+
         self.stack.addWidget(self.page_track)
         self.idx_track = self.stack.indexOf(self.page_track)
 
@@ -268,6 +268,23 @@ class ContextPanel(QWidget):
         )
         self.play_btn.set_icon(Icons.PAUSE if playing_this else Icons.PLAY)
 
+    @staticmethod
+    def _file_info(metadata: dict) -> tuple:
+        """Bitrate y frecuencia que declara el archivo, leídos al seleccionarlo:
+        leerlos para toda la tabla sería una lectura de disco por fila."""
+        path = metadata.get("path")
+        if not path or metadata.get("missing"):
+            return "—", "—"
+        try:
+            import mutagen  # noqa: PLC0415
+            info = mutagen.File(path).info
+            bitrate = getattr(info, "bitrate", 0)
+            rate = getattr(info, "sample_rate", 0)
+            return (f"{round(bitrate / 1000)} kbps" if bitrate else "—",
+                    f"{rate / 1000:g} kHz".replace(".", ",") if rate else "—")
+        except Exception:  # noqa: BLE001 — archivo dañado o formato raro
+            return "—", "—"
+
     def show_empty_state(self):
         self.current_track_id = None
         self.stack.setCurrentIndex(self.idx_empty)
@@ -309,11 +326,11 @@ class ContextPanel(QWidget):
         tags = metadata.get("tags") or {}
         otras = [tag_label(ns, v) for ns in ("mood", "context", "status") for v in tags.get(ns, [])]
         self.row_tags.set_value(", ".join(otras) if otras else "—")
-        
+
         bpm = metadata.get("bpm")
         self.row_bpm.set_value(str(bpm) if bpm else "—")
         self.row_key.set_value(metadata.get("key", "—"))
-        
+
         dur = metadata.get("duration")
         if dur:
             try:
@@ -323,24 +340,25 @@ class ContextPanel(QWidget):
                 self.row_duration.set_value("—")
         else:
             self.row_duration.set_value("—")
-        
+
         # Technical
         self.row_format.set_value(metadata.get("format", "—"))
         self.row_quality.set_value(metadata.get("quality", "—"))
-        self.row_bitrate.set_value(metadata.get("bitrate", "—"))
-        self.row_samplerate.set_value(metadata.get("samplerate", "—"))
+        bitrate, samplerate = self._file_info(metadata)
+        self.row_bitrate.set_value(bitrate)
+        self.row_samplerate.set_value(samplerate)
         self.row_size.set_value(metadata.get("filesize", "—"))
-        
+
         # System
         self.row_album.set_value(metadata.get("album", "—"))
         self.row_folder.set_value(metadata.get("folder", "—"))
         self.row_date.set_value(metadata.get("date_added", "—"))
-        
+
         # Status handles the dual nature (loading from validation vs loaded)
         status = metadata.get("status")
         if metadata.get("is_loading"):
             status = "Verificando..."
         elif not status:
             status = "Listo"
-            
+
         self.row_status.set_value(status)

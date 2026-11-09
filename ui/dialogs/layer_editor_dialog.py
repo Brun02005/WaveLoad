@@ -43,6 +43,7 @@ from domain.query_ast import (
 from domain.tags import MANUAL_NAMESPACES, NAMESPACES
 from services.layer_form import JOIN_AND, JOIN_OR, Condition, LayerForm
 from ui.components.buttons import WLGhostButton, WLIconButton, WLPrimaryButton, WLSecondaryButton
+from ui.mappers.tag_labels import NAMESPACE_TITLES, known_label
 from ui.theme.colors import BORDER_SUBTLE, PRIMARY_ORANGE, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY
 from ui.theme.icons import Icons
 from ui.theme.spacing import SPACE_MD, SPACE_SM
@@ -172,7 +173,7 @@ class ConditionRow(QWidget):
         combo = QComboBox()
         opciones = sorted(MANUAL_NAMESPACES) if only_manual else list(NAMESPACES)
         for ns in opciones:
-            combo.addItem(ns, ns)
+            combo.addItem(NAMESPACE_TITLES.get(ns, ns), ns)
         # Arranca en un namespace que esta librería tenga poblado. El primero de
         # la lista es `genre`, que en una librería recién etiquetada
         # automáticamente está vacío: abrir el diálogo sobre un desplegable de
@@ -202,7 +203,7 @@ class ConditionRow(QWidget):
         namespace = self.combo_namespace.currentData()
         for valor, usos in self.service.namespace_values(namespace):
             # El conteo va en el texto pero el dato es el valor limpio.
-            self.combo_value.addItem(f"{valor}  ({usos})", valor)
+            self.combo_value.addItem(f"{known_label(namespace, valor)}  ({usos})", valor)
 
     def _build_tag_any(self):
         self.combo_namespace = self._namespace_combo()

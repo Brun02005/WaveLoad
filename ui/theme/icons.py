@@ -37,6 +37,8 @@ class Icons:
     COLLECTIONS = "layers"
     SETTINGS = "sliders"
     SEARCH = "search"
+    DISCOVER = "compass"
+    CONSOLE = "decks"
     IMPORT = "folder-in"
 
     # Acciones
@@ -122,6 +124,12 @@ _PATHS: dict[str, str] = {
         '<circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/>'
     ),
     "search": '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.4-4.4"/>',
+    "compass": '<circle cx="12" cy="12" r="8.5"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
+    "decks": (
+        '<circle cx="7" cy="9" r="4"/><circle cx="17" cy="9" r="4"/>'
+        '<circle cx="7" cy="9" r="1"/><circle cx="17" cy="9" r="1"/>'
+        '<path d="M4 18h16M13 16v4"/>'
+    ),
     "folder": _FOLDER,
     "folder-in": _FOLDER + '<path d="M12 11v5M9.5 13.5l2.5 2.5 2.5-2.5"/>',
     "stop": '<rect x="6" y="6" width="12" height="12" rx="2"/>',

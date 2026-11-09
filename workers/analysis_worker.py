@@ -22,6 +22,29 @@ class AnalysisWorkerSignals(QObject):
     failed = Signal(str, str)       # track_id, error_message
 
 
+class QualityWorkerSignals(QObject):
+    finished = Signal(str, object)  # track_id, corte en Hz (o None)
+    failed = Signal(str, str)       # track_id, mensaje
+
+
+class QualityWorker(QRunnable):
+    """Mide sólo la calidad real, para pistas analizadas antes de que existiera."""
+
+    def __init__(self, track_id: str, file_path: str):
+        super().__init__()
+        self.track_id = track_id
+        self.file_path = Path(file_path)
+        self.signals = QualityWorkerSignals()
+
+    def run(self):
+        try:
+            from services.quality_service import measure_file  # noqa: PLC0415
+            self.signals.finished.emit(self.track_id, measure_file(self.file_path))
+        except Exception as e:
+            logger.warning(f"Could not measure quality of {self.file_path.name}: {e}")
+            self.signals.failed.emit(self.track_id, str(e))
+
+
 class AnalysisWorker(QRunnable):
     def __init__(self, track_id: str, file_path: str):
         super().__init__()

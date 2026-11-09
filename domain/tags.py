@@ -48,6 +48,7 @@ NS_STATUS = "status"      # manual: estado de curaduría del track
 NS_BPM = "bpm"            # derived: bucket de tempo
 NS_KEY = "key"            # derived: código Camelot
 NS_ENERGY = "energy"      # derived: banda de energía
+NS_QUALITY = "quality"    # derived: calidad real medida en el audio
 NS_SOURCE = "source"      # inherited: plataforma de origen
 NS_PLAYLIST = "playlist"  # inherited: playlist de origen
 
@@ -59,13 +60,14 @@ NAMESPACES: tuple[str, ...] = (
     NS_BPM,
     NS_KEY,
     NS_ENERGY,
+    NS_QUALITY,
     NS_SOURCE,
     NS_PLAYLIST,
 )
 
 # Qué fuente produce cada namespace. Un namespace derivado o heredado no se
 # edita a mano: la UI de tagging manual sólo ofrece los de MANUAL_NAMESPACES.
-DERIVED_NAMESPACES: frozenset[str] = frozenset({NS_BPM, NS_KEY, NS_ENERGY})
+DERIVED_NAMESPACES: frozenset[str] = frozenset({NS_BPM, NS_KEY, NS_ENERGY, NS_QUALITY})
 INHERITED_NAMESPACES: frozenset[str] = frozenset({NS_SOURCE, NS_PLAYLIST})
 AI_NAMESPACES: frozenset[str] = frozenset({NS_GENRE, NS_MOOD})
 MANUAL_NAMESPACES: frozenset[str] = frozenset(

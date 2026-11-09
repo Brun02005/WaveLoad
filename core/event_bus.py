@@ -45,6 +45,7 @@ class TrackAnalyzedEvent(Event):
     bpm: Any = None
     key_camelot: Any = None
     energy: Any = None
+    spectral_cutoff: Any = None
 
 # --- Event Bus ---
 

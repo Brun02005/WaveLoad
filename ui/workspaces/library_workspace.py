@@ -15,6 +15,7 @@ from ui.workspaces.base_workspace import BaseWorkspace
 from ui.theme.icons import Icons
 from ui.components.tables import WLTrackTable
 from ui.components.empty_state import WLEmptyState
+from ui.mappers.track_mapper import improvable
 
 
 class LibraryWorkspace(BaseWorkspace):
@@ -22,26 +23,31 @@ class LibraryWorkspace(BaseWorkspace):
     The main library workspace. Designed to feel like a high-performance
     data grid rather than a generic file explorer.
     """
-    
+
     # Emits raw track metadata for the context panel when selection changes
     track_selected = Signal(dict)
-    
+
     # Emitted when the user wants to import music from the empty state
     import_requested = Signal()
-    
+
     # Emitted when the user toggles the context panel
     toggle_panel_requested = Signal(bool)
 
     # Emitted when the user requests full-library musical analysis
     analyze_requested = Signal()
 
+    # Volver a descargar todo lo mejorable / cancelar la tanda en curso
+    improve_requested = Signal(list)
+    improve_cancelled = Signal()
+
     def __init__(self, parent=None):
         super().__init__(parent)
-        
+
         # State
         self._current_query = ""
         self._track_count = 0
-        
+        self._improving = False
+
         self._build_ui()
         self._connect_signals()
 
@@ -56,13 +62,13 @@ class LibraryWorkspace(BaseWorkspace):
         from PySide6.QtWidgets import QHBoxLayout
         from ui.components.buttons import WLIconButton
         from ui.theme.colors import TEXT_PRIMARY
-        
+
         # 1. Main Table View
         self.page_table = QWidget()
         table_layout = QVBoxLayout(self.page_table)
         table_layout.setContentsMargins(0, 0, 0, 0)
         table_layout.setSpacing(0)
-        
+
         # Encabezado: el título de la sección ya está en la toolbar; acá va
         # cuánto hay y las acciones sobre la librería.
         self.header_widget = QWidget()
@@ -76,7 +82,25 @@ class LibraryWorkspace(BaseWorkspace):
         header_layout.addWidget(self.lbl_library_title)
         header_layout.addStretch()
 
-        from ui.components.buttons import WLSecondaryButton
+        from ui.components.buttons import WLGhostButton, WLSecondaryButton
+        self.btn_improve = WLSecondaryButton("", icon=Icons.DOWNLOAD)
+        self.btn_improve.setToolTip(
+            "Vuelve a descargar las pistas de calidad baja o media que tienen enlace. "
+            "Cada archivo se reemplaza sólo si el nuevo mide mejor."
+        )
+        self.btn_improve.setVisible(False)
+        self.btn_improve.clicked.connect(
+            lambda: self.improve_requested.emit(self._improvable_tracks())
+        )
+        header_layout.addWidget(self.btn_improve)
+        self.lbl_improve = QLabel("")
+        self.lbl_improve.setObjectName("wl_caption")
+        self.lbl_improve.setVisible(False)
+        header_layout.addWidget(self.lbl_improve)
+        self.btn_improve_cancel = WLGhostButton("Cancelar")
+        self.btn_improve_cancel.setVisible(False)
+        self.btn_improve_cancel.clicked.connect(self._on_improve_cancel)
+        header_layout.addWidget(self.btn_improve_cancel)
         self.btn_analyze = WLSecondaryButton("Analizar librería", icon=Icons.REFRESH)
         self.btn_analyze.setToolTip("Detecta BPM, tonalidad (Camelot) y energía de tus pistas")
         header_layout.addWidget(self.btn_analyze)
@@ -118,7 +142,7 @@ class LibraryWorkspace(BaseWorkspace):
         # Keyboard navigation and selection triggers context panel updates
         selection_model = self.table.selectionModel()
         selection_model.selectionChanged.connect(self._on_selection_changed)
-        
+
         self.btn_toggle_panel.toggled.connect(self.toggle_panel_requested.emit)
         self.btn_analyze.clicked.connect(self.analyze_requested.emit)
 
@@ -135,9 +159,27 @@ class LibraryWorkspace(BaseWorkspace):
             self.btn_analyze.setEnabled(True)
             self.btn_analyze.setText("Analizar librería")
 
+    def _improvable_tracks(self) -> list:
+        return improvable(self.get_all_track_dicts())
+
+    def set_improve_progress(self, done: int, total: int):
+        """Reemplaza el botón por el progreso mientras dura la tanda."""
+        self._improving = bool(total)
+        self.lbl_improve.setVisible(self._improving)
+        self.btn_improve_cancel.setVisible(self._improving)
+        self.btn_improve_cancel.setEnabled(True)
+        if self._improving:
+            self.lbl_improve.setText(f"Volviendo a descargar {done} de {total}…")
+        self._update_count()
+
+    def _on_improve_cancel(self):
+        self.btn_improve_cancel.setEnabled(False)
+        self.lbl_improve.setText("Terminando las que están en curso…")
+        self.improve_cancelled.emit()
+
     def _on_selection_changed(self, selected, deselected):
         selected_tracks = self.table.get_selected_tracks()
-        
+
         if not selected_tracks:
             self.track_selected.emit({})
         elif len(selected_tracks) == 1:
@@ -164,11 +206,21 @@ class LibraryWorkspace(BaseWorkspace):
         faltantes = self.table.model().sourceModel().missing_count()
         if faltantes:
             texto += f"  ·  {faltantes} sin archivo"
+        bajas = self.table.model().sourceModel().low_quality_count()
+        if bajas:
+            texto += f"  ·  {bajas} de calidad baja"
         self.lbl_library_title.setText(texto)
-        self.lbl_library_title.setToolTip(
-            "Pistas cuyo archivo se borró o se movió. Clic derecho para ubicarlo "
-            "o quitarlas de la librería." if faltantes else ""
-        )
+        ayuda = []
+        if faltantes:
+            ayuda.append("Sin archivo: se borró o se movió. Clic derecho para ubicarlo "
+                         "o quitar la pista de la librería.")
+        if bajas:
+            ayuda.append("Calidad baja: sus agudos cortan antes de 17 kHz, aunque el "
+                         "archivo diga otra cosa. En un equipo grande se nota.")
+        self.lbl_library_title.setToolTip("\n".join(ayuda))
+        mejorables = len(self._improvable_tracks())
+        self.btn_improve.setVisible(bool(mejorables) and not self._improving)
+        self.btn_improve.setText(f"Mejorar calidad ({mejorables})")
 
     def get_all_track_dicts(self) -> List[Dict[str, Any]]:
         """Returns the presentation dicts currently loaded (for compatibility)."""

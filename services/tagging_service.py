@@ -24,6 +24,7 @@ from domain.tags import (
     NS_GENRE,
     NS_KEY,
     NS_PLAYLIST,
+    NS_QUALITY,
     NS_SOURCE,
     Tag,
     TagSource,
@@ -114,10 +115,31 @@ def energy_band(energy: Optional[float]) -> Optional[str]:
     return None
 
 
+# Corte de agudos -> calidad real. Un audio con calidad de club llega a 19-20 kHz
+# (MP3 320 corta en 20); 128 kbps corta en 16.
+QUALITY_HIGH = "high"
+QUALITY_MEDIUM = "medium"
+QUALITY_LOW = "low"
+_QUALITY_HIGH_HZ = 19000.0
+_QUALITY_MEDIUM_HZ = 17000.0
+
+
+def quality_level(cutoff_hz: Optional[float]) -> Optional[str]:
+    """La banda de calidad de un corte medido, o None si no se midió."""
+    if cutoff_hz is None:
+        return None
+    if cutoff_hz >= _QUALITY_HIGH_HZ:
+        return QUALITY_HIGH
+    if cutoff_hz >= _QUALITY_MEDIUM_HZ:
+        return QUALITY_MEDIUM
+    return QUALITY_LOW
+
+
 def derived_tags(
     bpm: Optional[float] = None,
     musical_key: Optional[str] = None,
     energy: Optional[float] = None,
+    spectral_cutoff: Optional[float] = None,
 ) -> tuple[Tag, ...]:
     """Los tags ``derived`` que corresponden a un análisis.
 
@@ -136,6 +158,9 @@ def derived_tags(
     band = energy_band(energy)
     if band:
         tags.append(Tag(NS_ENERGY, band))
+    calidad = quality_level(spectral_cutoff)
+    if calidad:
+        tags.append(Tag(NS_QUALITY, calidad))
     return tuple(tags)
 
 
@@ -279,10 +304,12 @@ class TaggingService:
         musical_key: Optional[str],
         energy: Optional[float],
         conn=None,
+        spectral_cutoff: Optional[float] = None,
     ) -> tuple[int, int]:
         """Deja los tags ``derived`` de un track al día. Devuelve (agregados, quitados)."""
         return self.repo.set_tags_for_source(
-            track_id, TagSource.DERIVED, derived_tags(bpm, musical_key, energy), conn=conn
+            track_id, TagSource.DERIVED,
+            derived_tags(bpm, musical_key, energy, spectral_cutoff), conn=conn,
         )
 
     def sync_inherited(
@@ -350,7 +377,9 @@ class TaggingService:
         rows = list(self.repo.iter_analyzed_tracks())
         return self._backfill(
             rows,
-            lambda row, conn: self.sync_derived(row[0], row[1], row[2], row[3], conn=conn),
+            lambda row, conn: self.sync_derived(
+                row[0], row[1], row[2], row[3], conn=conn, spectral_cutoff=row[4]
+            ),
             on_progress,
         )
 

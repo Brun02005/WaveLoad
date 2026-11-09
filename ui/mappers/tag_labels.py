@@ -8,7 +8,10 @@ ofrecen al etiquetar.
 Es presentación pura: cambiar una etiqueta de acá no cambia ningún dato.
 """
 
-from domain.tags import NS_CONTEXT, NS_GENRE, NS_MOOD, NS_STATUS
+from domain.tags import (
+    NS_BPM, NS_CONTEXT, NS_ENERGY, NS_GENRE, NS_KEY, NS_MOOD, NS_PLAYLIST, NS_QUALITY,
+    NS_SOURCE, NS_STATUS,
+)
 
 # Los ejes que el usuario edita, en el orden en que se muestran.
 EDITABLE_NAMESPACES = (NS_GENRE, NS_MOOD, NS_CONTEXT, NS_STATUS)
@@ -18,6 +21,12 @@ NAMESPACE_TITLES = {
     NS_MOOD: "Mood",
     NS_CONTEXT: "Momento del set",
     NS_STATUS: "Estado",
+    NS_BPM: "BPM",
+    NS_KEY: "Tono",
+    NS_ENERGY: "Energía",
+    NS_QUALITY: "Calidad",
+    NS_SOURCE: "Origen",
+    NS_PLAYLIST: "Playlist",
 }
 
 NAMESPACE_HINTS = {
@@ -43,6 +52,9 @@ SUGGESTIONS = {
 
 # Etiquetas en castellano para los valores que no se leen bien desde el slug.
 _LABELS = {
+    (NS_QUALITY, "high"): "Alta",
+    (NS_QUALITY, "medium"): "Media",
+    (NS_QUALITY, "low"): "Baja",
     (NS_CONTEXT, "opening"): "Apertura",
     (NS_CONTEXT, "warmup"): "Warm-up",
     (NS_CONTEXT, "peak-time"): "Peak time",
@@ -68,6 +80,11 @@ _LABELS = {
     (NS_GENRE, "reggaeton"): "Reggaetón",
     (NS_GENRE, "electronic"): "Electrónica",
 }
+
+
+def known_label(namespace: str, value: str) -> str:
+    """La etiqueta propia del valor, o el valor tal cual ("120-129", "8a")."""
+    return _LABELS.get((namespace, value), value)
 
 
 def tag_label(namespace: str, value: str) -> str:

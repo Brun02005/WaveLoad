@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import List
 from PySide6.QtCore import QRunnable, QObject, Signal
 
-from domain.track import Track, TrackAsset, AssetType
+from domain.track import Track, TrackAsset, AssetType, audio_type_for
 from domain.repositories.track_repository import TrackRepository
 from core.event_bus import event_bus, TrackCreatedEvent
 
@@ -25,7 +25,7 @@ class ImportWorker(QRunnable):
         self.repository = repository
         self.signals = ImportWorkerSignals()
         self._cancelled = False
-        
+
         self.stats = {
             "discovered": len(file_paths),
             "supported": 0,
@@ -40,39 +40,39 @@ class ImportWorker(QRunnable):
 
     def run(self):
         logger.info(f"Starting ImportWorker for {len(self.file_paths)} files")
-        
+
         for idx, file_path in enumerate(self.file_paths):
             if self._cancelled:
                 logger.info("ImportWorker cancelled.")
                 break
 
             self.signals.progress.emit(idx + 1, self.stats["discovered"], f"Procesando: {file_path.name}")
-            
+
             # Check duplicate (fast path)
             if self.repository.exists_by_path(str(file_path)):
                 self.stats["skipped"] += 1
                 continue
-                
+
             try:
                 # Metadata extraction
                 track_entity = self._extract_metadata(file_path)
                 if not track_entity:
                     self.stats["unsupported"] += 1
                     continue
-                    
+
                 self.stats["supported"] += 1
-                
+
                 # Persist
                 self.repository.save(track_entity)
                 self.stats["imported"] += 1
-                
+
                 # Emit event to trigger Library UI update
                 event_bus.emit(TrackCreatedEvent(track=track_entity))
-                
+
             except Exception as e:
                 logger.error(f"Failed to import {file_path}: {e}")
                 self.stats["failed"] += 1
-                
+
         self.signals.finished.emit(self.stats)
 
     def _extract_metadata(self, file_path: Path) -> Track:
@@ -96,7 +96,7 @@ class ImportWorker(QRunnable):
                     title = audio.tags.get("title", [title])[0]
                     artist = audio.tags.get("artist", [artist])[0]
                     album = audio.tags.get("album", [album])[0]
-                    
+
                 if hasattr(audio, "info") and audio.info:
                     duration = int(getattr(audio.info, "length", 0))
         except ImportError:
@@ -104,7 +104,7 @@ class ImportWorker(QRunnable):
         except Exception as e:
             logger.warning(f"Error leyendo metadatos con mutagen para {file_path}: {e}")
             # Continue with default basic metadata rather than failing completely
-                
+
         # Create domain entity
         track = Track(
             id=uuid.uuid4(),
@@ -115,15 +115,10 @@ class ImportWorker(QRunnable):
             source_platform="local",
             source_url=str(file_path)
         )
-        
+
         # Determine AssetType based on extension
-        ext = file_path.suffix.lower()
-        asset_type = AssetType.AUDIO_MP3
-        if ext == ".flac":
-            asset_type = AssetType.AUDIO_FLAC
-        elif ext in [".wav", ".aiff"]:
-            asset_type = AssetType.AUDIO_WAV
-            
+        asset_type = audio_type_for(file_path)
+
         # Create primary asset linking to original file
         asset = TrackAsset(
             id=uuid.uuid4(),
@@ -132,5 +127,5 @@ class ImportWorker(QRunnable):
             file_path=file_path
         )
         track.add_asset(asset)
-        
+
         return track

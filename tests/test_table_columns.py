@@ -21,11 +21,11 @@ def test_the_columns_fill_the_width_without_overflow(ancho):
 
 
 def test_with_room_everything_is_shown():
-    assert len(fit_columns(1400)) == 9
+    assert len(fit_columns(1400)) == 10
 
 
 def test_the_date_is_the_first_to_go():
-    anchos = fit_columns(800)  # todo junto necesita 818
+    anchos = fit_columns(880)  # todo junto necesita 890
     assert COL_DATE not in anchos and COL_GENRE in anchos
 
 

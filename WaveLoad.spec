@@ -52,7 +52,7 @@ hiddenimports = [
 # their own official hooks, so collecting them here too is redundant and was
 # heavy enough to OOM the analysis. sklearn is NOT needed (librosa only imports
 # it lazily in functions we don't call).
-for _pkg in ('librosa', 'soundfile', 'audioread', 'soxr', 'lazy_loader',
+for _pkg in ('librosa', 'soundfile', 'soxr', 'lazy_loader',
              'pooch', 'joblib', 'msgpack', 'numba', 'llvmlite'):
     _d, _b, _h = collect_all(_pkg)
     datas += _d

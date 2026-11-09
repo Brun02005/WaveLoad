@@ -82,6 +82,7 @@ class MainWindow(QMainWindow):
 
         # Analysis results flow back to the library UI as full-row updates.
         self.analysis_coordinator.analysis_ready.connect(self._on_track_analyzed)
+        self.analysis_coordinator.quality_ready.connect(self._on_track_relocated)
         self.analysis_coordinator.engine_unavailable.connect(self._on_analysis_unavailable)
         self.analysis_coordinator.batch_finished.connect(self._on_analysis_batch_finished)
         self._analysis_warning_shown = False
@@ -109,11 +110,27 @@ class MainWindow(QMainWindow):
         self.settings_ws = SettingsWorkspace(self.settings_page)
         self.graph_ws = GraphWorkspace(library_service=self.library_service)
         self.collections_ws = CollectionsWorkspace(service=self.collection_service)
+        from services.recommendation_service import RecommendationService  # noqa: PLC0415
+        from ui.workspaces.discover_workspace import DiscoverWorkspace  # noqa: PLC0415
+        self.discover_ws = DiscoverWorkspace(
+            RecommendationService(), self.library_ws.get_all_track_dicts,
+            self.audio_player_service,
+        )
+        from infrastructure.audio_output import AudioOutput  # noqa: PLC0415
+        from services.mix_engine import MixEngine  # noqa: PLC0415
+        from ui.workspaces.console_workspace import ConsoleWorkspace  # noqa: PLC0415
+        self.mix_engine = MixEngine()
+        self.console_ws = ConsoleWorkspace(
+            self.library_ws.get_all_track_dicts, self.mix_engine,
+            AudioOutput(self.mix_engine, parent=self),
+        )
 
         # 4. Register Workspaces with the Shell
         self.shell.register_workspace("downloads", self.downloads_ws)
+        self.shell.register_workspace("discover", self.discover_ws)
         self.shell.register_workspace("library", self.library_ws)
         self.shell.register_workspace("graph", self.graph_ws)
+        self.shell.register_workspace("console", self.console_ws)
         self.shell.register_workspace("collections", self.collections_ws)
         self.shell.register_workspace("settings", self.settings_ws)
 
@@ -170,6 +187,7 @@ class MainWindow(QMainWindow):
             self.audio_player_service, parent=self,
             tagging_service=self.tagging_service,
             collection_service=self.collection_service,
+            settings_service=self.settings_service,
         )
         self.track_actions.attach(self.library_ws.table)
         self.track_actions.attach(
@@ -180,7 +198,24 @@ class MainWindow(QMainWindow):
         self.track_actions.tracks_removed.connect(self._on_tracks_removed)
         self.track_actions.track_relocated.connect(self._on_track_relocated)
         self.track_actions.tags_changed.connect(self._on_tags_changed)
+        self.track_actions.redownload_progress.connect(self.library_ws.set_improve_progress)
+        self.track_actions.track_redownloaded.connect(self._on_track_redownloaded)
+        self.library_ws.improve_requested.connect(self.track_actions.redownload)
+        self.library_ws.improve_cancelled.connect(self.track_actions.cancel_redownload)
+        # Al cerrar no se empiezan más: la app no se queda bajando sin ventana.
+        QApplication.instance().aboutToQuit.connect(self.track_actions.cancel_redownload)
         self.track_actions.crates_changed.connect(self.collections_ws.on_crate_changed)
+        self.track_actions.find_similar_requested.connect(self._on_find_similar)
+        self.track_actions.load_on_deck_requested.connect(self._on_load_on_deck)
+        self.track_actions.try_transition_requested.connect(self._on_try_transition)
+        self.discover_ws.mix_requested.connect(self._on_try_transition)
+        # Los dos no pueden sonar a la vez: cada uno calla al otro.
+        self.console_ws.playback_started.connect(self.audio_player_service.pause)
+        self.audio_player_service.playback_started.connect(lambda *_: self.console_ws.pause_all())
+        QApplication.instance().aboutToQuit.connect(self.console_ws.shutdown)
+        self.discover_ws.download_requested.connect(self.downloads_ws.enqueue)
+        self.downloads_ws.batch_settled.connect(self.discover_ws.on_downloads_settled)
+        library_signals.track_added.connect(self.discover_ws.on_track_added)
 
         # La hoja de estilos ya se aplicó a nivel aplicación en apply_theme(),
         # antes de crear los widgets. Aplicarla acá, con el árbol entero ya
@@ -200,6 +235,9 @@ class MainWindow(QMainWindow):
 
         # 3. Hand to the UI layer
         self.library_ws.set_tracks(presentation_tracks)
+
+        # 4. Lo que todavía no tiene su calidad medida se mide en segundo plano.
+        self.analysis_coordinator.measure_missing_quality(domain_tracks)
 
     def _on_domain_track_created(self, event):
         """Bridge between Domain background events and the UI thread."""
@@ -242,7 +280,14 @@ class MainWindow(QMainWindow):
         if actual is not None:
             self._on_library_track_selected(actual)
 
+    def _on_track_redownloaded(self, track_id: str, new_path: str):
+        """Archivo nuevo: se redibuja la fila y se vuelve a analizar, porque el BPM
+        y el tono se calcularon sobre el audio viejo."""
+        self._on_track_relocated(track_id)
+        self.analysis_coordinator.analyze_track(track_id, new_path)
+
     def _on_track_relocated(self, track_id: str):
+        """Redibuja la fila de una pista que cambió (archivo o calidad medida)."""
         import uuid  # noqa: PLC0415
         track = self.track_repository.get_by_id(uuid.UUID(track_id))
         if track:
@@ -283,14 +328,39 @@ class MainWindow(QMainWindow):
         if queued == 0 and not self.analysis_coordinator.engine_error():
             QMessageBox.information(self, "WaveLoad", "No hay pistas para analizar.")
 
+    def _on_load_on_deck(self, deck: int, track: dict):
+        self._on_navigation_requested("console")
+        self.console_ws.load_track(deck, track)
+
+    def _on_try_transition(self, first: dict, second: dict):
+        self._on_navigation_requested("console")
+        self.console_ws.load_track(0, first)
+        self.console_ws.load_track(1, second)
+
+    def _on_find_similar(self, track: dict):
+        self._on_navigation_requested("discover")
+        self.discover_ws.set_seed(track)
+
     def _on_navigation_requested(self, key: str):
         from ui.shell.sidebar import NAV_TITLES  # noqa: PLC0415
+        if key != "discover":
+            self.discover_ws.deactivate()
+        if key != "console":
+            self.console_ws.deactivate()
         self.shell.sidebar.set_active(key)
         self.shell.toolbar.set_title(NAV_TITLES.get(key, ""))
         if key == "downloads":
             self.shell.switch_workspace(self.downloads_ws)
             # Downloads might have its own panel logic later, for now hide it
             self.shell.set_context_panel_visible(False)
+        elif key == "console":
+            self.shell.switch_workspace(self.console_ws)
+            self.shell.set_context_panel_visible(False)
+            self.console_ws.activate()
+        elif key == "discover":
+            self.shell.switch_workspace(self.discover_ws)
+            self.shell.set_context_panel_visible(False)
+            self.discover_ws.activate()
         elif key == "library":
             self.shell.switch_workspace(self.library_ws)
             # Restore to user's preference

@@ -1,0 +1,604 @@
+"""
+ui/workspaces/console_workspace.py
+==================================
+Dos decks para probar a oído si dos temas transicionan bien o zapatean, pensada para
+subir o bajar de tempo. La lógica está en ``services/mix_engine.py``; esto es la cara.
+"""
+
+from typing import Callable, Optional
+
+from PySide6.QtCore import Qt, QThreadPool, QTimer, Signal
+from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtWidgets import (
+    QComboBox, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget,
+)
+
+from services.mix_engine import CUT_BEATS, MODE_CUT, MODE_RAMP, MixEngine
+from services.transition_advisor import (
+    advise, describe_phase, semitones_for, shifted_camelot,
+)
+from ui.components.buttons import WLGhostButton, WLIconButton, WLPrimaryButton, WLSecondaryButton
+from ui.components.library_picker import ElidedLabel, LibraryPicker
+from ui.components.tables import camelot_qcolors
+from ui.shell.player_bar import SeekSlider
+from ui.theme.colors import (
+    ACCENT, ACCENT_LINE, ACCENT_SOFT, BORDER_SUBTLE, PRIMARY_ORANGE, PRIMARY_RED, STATUS_VALID,
+    TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
+)
+from ui.theme.icons import Icons
+from ui.widgets.deck_wave import OverviewWave, PhaseMeter, ZoomWave
+from ui.workspaces.base_workspace import BaseWorkspace
+from workers.deck_load_worker import DeckLoadWorker
+
+DECK_COLORS = (ACCENT, PRIMARY_ORANGE)
+DECK_NAMES = ("A", "B")
+PLAY_KEYS = ("Q", "P")
+TEMPO_RANGE = 0.20          # ±20 % en el control de cada deck
+NUDGE = 0.04
+ACTIVE_MS = 33
+IDLE_MS = 200
+BARS_OPTIONS = (4, 8, 16, 32)
+_STATE_COLORS = {"ok": STATUS_VALID, "warn": PRIMARY_ORANGE, "clash": PRIMARY_RED, "idle": TEXT_MUTED}
+_TOGGLE_STYLE = (
+    f"QPushButton:checked {{ background-color: {ACCENT_SOFT}; border-color: {ACCENT_LINE}; "
+    f"color: {ACCENT}; }}"
+)
+
+
+def _toggle(text: str, tooltip: str) -> QPushButton:
+    button = WLSecondaryButton(text)
+    button.setCheckable(True)
+    button.setToolTip(tooltip)
+    button.setStyleSheet(_TOGGLE_STYLE)
+    return button
+
+
+class DeckPanel(QFrame):
+    """Los controles de un deck."""
+    load_requested = Signal(dict)
+
+    def __init__(self, index: int, console: "ConsoleWorkspace"):
+        super().__init__()
+        self.index = index
+        self.console = console
+        self.engine = console.engine
+        self.deck = self.engine.decks[index]
+        self.key: Optional[str] = None
+        self._updating = False
+        self.setObjectName("wl_consoleDeck")
+        self.setStyleSheet(
+            f"QFrame#wl_consoleDeck {{ border: 1px solid {BORDER_SUBTLE}; border-radius: 10px; }}"
+        )
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(12, 10, 12, 12)
+        layout.setSpacing(8)
+
+        head = QHBoxLayout()
+        head.setSpacing(10)
+        badge = QLabel(DECK_NAMES[index])
+        badge.setAlignment(Qt.AlignCenter)
+        badge.setFixedSize(26, 26)
+        badge.setStyleSheet(
+            f"color: {DECK_COLORS[index]}; border: 1px solid {DECK_COLORS[index]}; "
+            "border-radius: 13px; font-weight: 700;"
+        )
+        head.addWidget(badge)
+        names = QVBoxLayout()
+        names.setSpacing(0)
+        self.title = ElidedLabel("Sin tema")
+        self.title.setStyleSheet(f"color: {TEXT_PRIMARY}; font-size: 14px; font-weight: 600;")
+        self.subtitle = ElidedLabel("Elegí una canción abajo")
+        self.subtitle.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 12px;")
+        names.addWidget(self.title)
+        names.addWidget(self.subtitle)
+        head.addLayout(names, 1)
+        self.chip = QLabel()
+        self.chip.setAlignment(Qt.AlignCenter)
+        self.chip.setFixedSize(42, 22)
+        self.chip.setVisible(False)
+        head.addWidget(self.chip)
+        layout.addLayout(head)
+
+        self.picker = LibraryPicker(f"Cargar una canción en el deck {DECK_NAMES[index]}")
+        self.picker.picked.connect(self.load_requested.emit)
+        layout.addWidget(self.picker)
+
+        self.overview = OverviewWave(DECK_COLORS[index])
+        self.overview.seek_requested.connect(self._on_seek)
+        layout.addWidget(self.overview)
+
+        tempo = QHBoxLayout()
+        tempo.setSpacing(8)
+        self.bpm = QLabel("—")
+        self.bpm.setFixedWidth(76)
+        self.bpm.setStyleSheet(f"color: {TEXT_PRIMARY}; font-size: 20px; font-weight: 600;")
+        tempo.addWidget(self.bpm)
+        column = QVBoxLayout()
+        column.setSpacing(0)
+        self.bpm_detail = QLabel("")
+        self.bpm_detail.setObjectName("wl_caption")
+        column.addWidget(self.bpm_detail)
+        self.tempo_slider = SeekSlider(Qt.Horizontal)
+        self.tempo_slider.setRange(int(-TEMPO_RANGE * 1000), int(TEMPO_RANGE * 1000))
+        self.tempo_slider.setToolTip("Tempo de este deck, hasta 20 % para cada lado")
+        self.tempo_slider.valueChanged.connect(self._on_tempo_slider)
+        column.addWidget(self.tempo_slider)
+        tempo.addLayout(column, 1)
+        self.btn_native = WLGhostButton("Original")
+        self.btn_native.setToolTip("Volver al tempo original del tema")
+        self.btn_native.clicked.connect(lambda: self.console.reset_tempo(self.index))
+        tempo.addWidget(self.btn_native)
+        layout.addLayout(tempo)
+
+        controls = QHBoxLayout()
+        controls.setSpacing(6)
+        self.btn_play = WLIconButton(
+            Icons.PLAY, tooltip=f"Reproducir o pausar (tecla {PLAY_KEYS[index]})", size=40, icon_px=18,
+        )
+        self.btn_play.clicked.connect(lambda: self.console.toggle_play(self.index))
+        controls.addWidget(self.btn_play)
+        self.btn_cue = WLSecondaryButton("Volver")
+        self.btn_cue.setToolTip("Para el deck y vuelve al punto de entrada")
+        self.btn_cue.clicked.connect(self._on_cue)
+        controls.addWidget(self.btn_cue)
+        self.btn_slow = WLSecondaryButton("Frenar")
+        self.btn_slow.setToolTip("Mantené apretado para atrasarlo un poco y acomodar el golpe")
+        self.btn_slow.pressed.connect(lambda: self._nudge(-NUDGE))
+        self.btn_slow.released.connect(lambda: self._nudge(0.0))
+        controls.addWidget(self.btn_slow)
+        self.btn_fast = WLSecondaryButton("Empujar")
+        self.btn_fast.setToolTip("Mantené apretado para adelantarlo un poco y acomodar el golpe")
+        self.btn_fast.pressed.connect(lambda: self._nudge(NUDGE))
+        self.btn_fast.released.connect(lambda: self._nudge(0.0))
+        controls.addWidget(self.btn_fast)
+        controls.addStretch()
+        layout.addLayout(controls)
+
+        toggles = QHBoxLayout()
+        toggles.setSpacing(6)
+        self.btn_bass = _toggle("Graves", "Apagalos para que no choquen dos bajos a la vez")
+        self.btn_bass.setChecked(True)
+        self.btn_bass.clicked.connect(lambda on: setattr(self.deck, "bass_on", on))
+        toggles.addWidget(self.btn_bass, 1)
+        self.btn_keylock = _toggle(
+            "Keylock", "Cambia el tempo sin cambiar el tono. Apagado, suena como un disco acelerado."
+        )
+        self.btn_keylock.setChecked(True)
+        self.btn_keylock.clicked.connect(lambda on: self.engine.set_keylock(self.index, on))
+        toggles.addWidget(self.btn_keylock, 1)
+        layout.addLayout(toggles)
+
+        self.warning = QLabel("")
+        self.warning.setObjectName("wl_caption")
+        self.warning.setWordWrap(True)
+        self.warning.setVisible(False)
+        layout.addWidget(self.warning)
+        layout.addStretch()
+        self._set_controls_enabled(False)
+
+    # --- estado ---------------------------------------------------------------------
+
+    def _set_controls_enabled(self, enabled: bool):
+        for control in (self.btn_play, self.btn_cue, self.btn_slow, self.btn_fast, self.btn_bass,
+                        self.btn_keylock, self.tempo_slider, self.btn_native):
+            control.setEnabled(enabled)
+
+    def show_loading(self, row: dict):
+        self.title.set_full_text(row.get("title") or "")
+        self.subtitle.set_full_text("Cargando…")
+        self.chip.setVisible(False)
+        self.bpm.setText("—")
+        self.bpm_detail.setText("")
+        self.warning.setVisible(False)
+        self._set_controls_enabled(False)
+
+    def show_failure(self, reason: str):
+        self.subtitle.set_full_text("No se pudo cargar")
+        self.warning.setText(reason)
+        self.warning.setVisible(True)
+
+    def show_loaded(self, loaded):
+        row = loaded.row
+        self.key = loaded.key
+        artist = row.get("artist")
+        self.title.set_full_text(row.get("title") or "")
+        self.subtitle.set_full_text("" if artist == "—" else artist or "")
+        self.overview.set_track(self.deck, loaded.waveform)
+        self._paint_chip(loaded.key)
+        self.btn_bass.setChecked(True)
+        self.btn_keylock.setChecked(self.deck.keylock)
+        self._set_controls_enabled(True)
+        if not loaded.grid.is_reliable:
+            self.warning.setText("Este tema no tiene un pulso claro: la fase que marque el "
+                                 "medidor es orientativa, confiá en tu oído.")
+        self.warning.setVisible(not loaded.grid.is_reliable)
+
+    def _paint_chip(self, key: Optional[str]):
+        self.chip.setVisible(bool(key))
+        if key:
+            bg, fg = camelot_qcolors(key)
+            self.chip.setText(key)
+            self.chip.setStyleSheet(
+                f"background-color: {bg.name()}; color: {fg.name()}; border-radius: 11px; "
+                "font-weight: 600; font-size: 12px;"
+            )
+
+    def sounding_key(self) -> Optional[str]:
+        """El tono que se escucha: sin keylock, cambiar el tempo también lo cambia."""
+        if self.deck.keylock:
+            return self.key
+        return shifted_camelot(self.key, semitones_for(self.deck.rate))
+
+    def refresh(self):
+        deck = self.deck
+        self.btn_play.set_icon(Icons.PAUSE if deck.playing else Icons.PLAY,
+                               ACCENT if deck.playing else None)
+        self.overview.update()
+        if not deck.loaded or not deck.grid:
+            return
+        self.bpm.setText(f"{deck.effective_bpm:.1f}")
+        change = (deck.rate - 1.0) * 100
+        self.bpm_detail.setText(f"Original {deck.grid.bpm:.1f}" + (f"  ·  {change:+.1f} %" if abs(change) >= 0.05 else ""))
+        if self.btn_bass.isChecked() != deck.bass_on:
+            self.btn_bass.setChecked(deck.bass_on)
+        self._updating = True
+        self.tempo_slider.setValue(int(round((deck.rate - 1.0) * 1000)))
+        self._updating = False
+        self._paint_chip(self.sounding_key())
+
+    # --- acciones -------------------------------------------------------------------
+
+    def _on_seek(self, fraction: float):
+        deck = self.deck
+        if not deck.loaded:
+            return
+        seconds = fraction * deck.length / deck.sample_rate
+        with self.engine.lock:
+            if deck.playing:
+                deck.seek(seconds * deck.sample_rate)
+            else:
+                # Parado, marca dónde va a entrar: siempre sobre un golpe.
+                target = (deck.grid.snap(seconds) if deck.grid else seconds) * deck.sample_rate
+                deck.cue = target
+                deck.seek(target)
+        self.console.refresh_waves()
+
+    def _on_cue(self):
+        with self.engine.lock:
+            self.deck.playing = False
+            self.deck.seek(self.deck.cue)
+        self.console.refresh_waves()
+
+    def _nudge(self, amount: float):
+        self.deck.nudge = amount
+
+    def _on_tempo_slider(self, value: int):
+        if self._updating or not self.deck.grid:
+            return
+        self.engine.set_tempo(self.index, self.deck.grid.bpm * (1.0 + value / 1000.0))
+
+
+class ConsoleWorkspace(BaseWorkspace):
+    # Empezó a sonar: que el reproductor de abajo se calle, no se pueden pisar los dos.
+    playback_started = Signal()
+
+    def __init__(self, library_rows: Callable[[], list], engine: Optional[MixEngine] = None,
+                 output=None, parent=None):
+        super().__init__(parent)
+        self.library_rows = library_rows
+        self.engine = engine or MixEngine()
+        self.output = output
+        self.loaded = [None, None]
+        self._tokens = [0, 0]
+        self._workers = set()
+        self._armed_mode = None
+        self._active = False
+        self._build_ui()
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self._tick)
+        self._timer.setInterval(IDLE_MS)
+        if self.output is not None:
+            self.output.failed.connect(self._on_output_failed)
+        self._shortcuts()
+
+    def _shortcuts(self):
+        for index, keys in enumerate(PLAY_KEYS):
+            shortcut = QShortcut(QKeySequence(keys), self)
+            shortcut.setContext(Qt.WidgetWithChildrenShortcut)
+            shortcut.activated.connect(lambda i=index: self.toggle_play(i))
+
+    # --- construcción ---------------------------------------------------------------
+
+    def _build_ui(self):
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(24, 14, 24, 14)
+        layout.setSpacing(10)
+
+        self.wave_a = ZoomWave(DECK_COLORS[0])
+        self.wave_b = ZoomWave(DECK_COLORS[1])
+        waves = QVBoxLayout()
+        waves.setSpacing(2)
+        waves.addWidget(self.wave_a)
+        waves.addWidget(self.wave_b)
+        layout.addLayout(waves, 1)
+
+        row = QHBoxLayout()
+        row.setSpacing(12)
+        self.panel_a = DeckPanel(0, self)
+        self.panel_b = DeckPanel(1, self)
+        self.panels = (self.panel_a, self.panel_b)
+        self.panel_a.load_requested.connect(lambda r: self.load_track(0, r))
+        self.panel_b.load_requested.connect(lambda r: self.load_track(1, r))
+        row.addWidget(self.panel_a, 3)
+        row.addWidget(self._build_mixer(), 2)
+        row.addWidget(self.panel_b, 3)
+        layout.addLayout(row, 0)
+
+    def _build_mixer(self) -> QWidget:
+        box = QWidget()
+        v = QVBoxLayout(box)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(8)
+
+        self.phase_text = QLabel("Poné a sonar los dos para ver si se pisan")
+        self.phase_text.setAlignment(Qt.AlignCenter)
+        self.phase_text.setWordWrap(True)
+        self.phase_text.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 13px; font-weight: 600;")
+        v.addWidget(self.phase_text)
+        self.phase_meter = PhaseMeter()
+        v.addWidget(self.phase_meter)
+
+        self.btn_sync = _toggle("Sincronizar", "Lleva un deck al tempo del otro y alinea los golpes")
+        self.btn_sync.clicked.connect(self._on_sync)
+        v.addWidget(self.btn_sync)
+
+        fader = QHBoxLayout()
+        fader.addWidget(QLabel("A"))
+        self.crossfader = SeekSlider(Qt.Horizontal)
+        self.crossfader.setRange(0, 1000)
+        self.crossfader.setToolTip("Crossfader: de qué deck sale el sonido")
+        self.crossfader.valueChanged.connect(self._on_crossfader)
+        fader.addWidget(self.crossfader, 1)
+        fader.addWidget(QLabel("B"))
+        v.addLayout(fader)
+
+        options = QHBoxLayout()
+        options.setSpacing(6)
+        self.bars_combo = QComboBox()
+        for bars in BARS_OPTIONS:
+            self.bars_combo.addItem(f"{bars} compases", bars)
+        options.addWidget(self.bars_combo, 1)
+        self.mode_combo = QComboBox()
+        self.mode_combo.addItem("Rampa de BPM", MODE_RAMP)
+        self.mode_combo.addItem("Corte", MODE_CUT)
+        self.mode_combo.currentIndexChanged.connect(
+            lambda: self.bars_combo.setEnabled(self.mode_combo.currentData() != MODE_CUT)
+        )
+        options.addWidget(self.mode_combo, 1)
+        v.addLayout(options)
+
+        self.btn_mix = WLPrimaryButton("Mezclar A a B")
+        self.btn_mix.clicked.connect(self._on_mix)
+        v.addWidget(self.btn_mix)
+        replay = QHBoxLayout()
+        replay.setSpacing(6)
+        self.btn_replay = WLSecondaryButton("Repetir")
+        self.btn_replay.setToolTip("Vuelve 8 beats antes de que entre el otro tema, para probar otra vez")
+        self.btn_replay.clicked.connect(self._on_replay)
+        self.btn_replay.setEnabled(False)
+        replay.addWidget(self.btn_replay)
+        self.btn_cancel = WLGhostButton("Cancelar")
+        self.btn_cancel.clicked.connect(self.engine.cancel_transition)
+        self.btn_cancel.setVisible(False)
+        replay.addWidget(self.btn_cancel)
+        v.addLayout(replay)
+
+        self.mix_state = QLabel("")
+        self.mix_state.setObjectName("wl_caption")
+        self.mix_state.setAlignment(Qt.AlignCenter)
+        v.addWidget(self.mix_state)
+
+        self.advice = QLabel("Cargá dos temas y te digo cómo conviene pasar de uno a otro.")
+        self.advice.setObjectName("wl_caption")
+        self.advice.setWordWrap(True)
+        v.addWidget(self.advice)
+        v.addStretch()
+        return box
+
+    # --- ciclo de la pantalla -------------------------------------------------------
+
+    def activate(self):
+        self._active = True
+        for panel in self.panels:
+            panel.picker.refresh(self.library_rows())
+        self._timer.start()
+
+    def deactivate(self):
+        """Fuera de la pantalla sigue sonando, pero no se dibuja."""
+        self._active = False
+        if not self.engine.is_active():
+            self._timer.stop()
+
+    def shutdown(self):
+        self._timer.stop()
+        with self.engine.lock:
+            for deck in self.engine.decks:
+                deck.playing = False
+        if self.output is not None:
+            self.output.shutdown()
+
+    def pause_all(self):
+        with self.engine.lock:
+            self.engine.cancel_transition()
+            for deck in self.engine.decks:
+                deck.playing = False
+
+    # --- cargar ---------------------------------------------------------------------
+
+    def load_track(self, index: int, row: dict):
+        self._tokens[index] += 1
+        with self.engine.lock:
+            self.engine.cancel_transition()
+            self.engine.unsync()
+            self.engine.decks[index].playing = False
+        self.btn_sync.setChecked(False)
+        self.panels[index].show_loading(row)
+        worker = DeckLoadWorker(index, self._tokens[index], row)
+        worker.signals.loaded.connect(self._on_loaded)
+        worker.signals.failed.connect(self._on_load_failed)
+        self._workers.add(worker)
+        worker.signals.loaded.connect(lambda *_, w=worker: self._workers.discard(w))
+        worker.signals.failed.connect(lambda *_, w=worker: self._workers.discard(w))
+        QThreadPool.globalInstance().start(worker)
+
+    def _on_loaded(self, index: int, token: int, loaded):
+        if token != self._tokens[index]:
+            return  # mientras cargaba se pidió otro tema
+        with self.engine.lock:
+            self.engine.decks[index].load(loaded.samples, loaded.grid)
+        self.loaded[index] = loaded
+        panel = self.panels[index]
+        panel.show_loaded(loaded)
+        (self.wave_a, self.wave_b)[index].set_track(self.engine.decks[index], loaded.waveform)
+        panel.picker.set_current(loaded.row)
+        self._refresh_advice()
+        self.refresh_waves()
+
+    def _on_load_failed(self, index: int, token: int, reason: str):
+        if token == self._tokens[index]:
+            self.panels[index].show_failure(reason)
+
+    def _on_output_failed(self, message: str):
+        self.pause_all()
+        self.phase_text.setText(message)
+        self.phase_text.setStyleSheet(f"color: {PRIMARY_RED}; font-size: 13px; font-weight: 600;")
+
+    def _refresh_advice(self):
+        a, b = self.loaded
+        if not a or not b:
+            return
+        self.current_advice = advise(a.grid.bpm, b.grid.bpm, a.key, b.key)
+        advice = self.current_advice
+        self.advice.setText(f"{advice.tempo_text}\n{advice.key_text}\n{advice.technique}")
+        self.bars_combo.setCurrentIndex(max(self.bars_combo.findData(advice.bars), 0))
+        self.mode_combo.setCurrentIndex(max(self.mode_combo.findData(advice.mode), 0))
+
+    # --- tocar ----------------------------------------------------------------------
+
+    def _ensure_output(self):
+        self.playback_started.emit()
+        if self.output is not None:
+            self.output.ensure_running()
+        self._timer.setInterval(ACTIVE_MS)
+        self._timer.start()
+
+    def toggle_play(self, index: int):
+        deck = self.engine.decks[index]
+        if not deck.loaded:
+            return
+        with self.engine.lock:
+            deck.playing = not deck.playing
+            if deck.playing and self.engine.synced and self.engine.decks[1 - index].playing:
+                self.engine.align(index)
+        if deck.playing:
+            self._ensure_output()
+
+    def reset_tempo(self, index: int):
+        deck = self.engine.decks[index]
+        if deck.grid:
+            self.engine.set_tempo(index, deck.grid.bpm * deck.fold)
+            if not self.engine.synced:
+                deck.rate = 1.0
+
+    def _on_sync(self, enabled: bool):
+        if not enabled:
+            self.engine.unsync()
+            return
+        a, b = self.engine.decks
+        follower = 0 if (b.playing and not a.playing) else 1
+        if not self.engine.sync(follower):
+            self.btn_sync.setChecked(False)
+
+    def _on_crossfader(self, value: int):
+        # Mientras una transición lo mueve, el control sólo muestra.
+        if self.engine.transition is None and not self.crossfader.signalsBlocked():
+            self.engine.crossfader = value / 1000.0
+
+    def _outgoing(self) -> int:
+        a, b = self.engine.decks
+        if a.playing and b.playing:
+            return 0 if self.engine.crossfader < 0.5 else 1
+        return 1 if b.playing else 0
+
+    def _on_mix(self):
+        engine = self.engine
+        if not all(deck.loaded and deck.grid for deck in engine.decks):
+            self.mix_state.setText("Faltan temas en los decks.")
+            return
+        outgoing = self._outgoing()
+        out_deck = engine.decks[outgoing]
+        if not out_deck.playing:
+            out_deck.playing = True
+        # El que entra arranca desde su punto, aunque haya estado sonando.
+        engine.decks[1 - outgoing].playing = False
+        engine.crossfader = float(outgoing)
+        mode = self.mode_combo.currentData()
+        beats = CUT_BEATS if mode == MODE_CUT else int(self.bars_combo.currentData()) * 4.0
+        engine.start_transition(outgoing, beats=beats, mode=mode)
+        self.btn_replay.setEnabled(True)
+        self._ensure_output()
+
+    def _on_replay(self):
+        if self.engine.replay():
+            self._ensure_output()
+
+    # --- refresco -------------------------------------------------------------------
+
+    def refresh_waves(self):
+        self.wave_a.update()
+        self.wave_b.update()
+        for panel in self.panels:
+            panel.refresh()
+
+    def _tick(self):
+        engine = self.engine
+        active = engine.is_active()
+        self._timer.setInterval(ACTIVE_MS if active else IDLE_MS)
+        if not self._active:
+            if not active:
+                self._timer.stop()
+            return
+        self.refresh_waves()
+
+        self.crossfader.blockSignals(True)
+        self.crossfader.setValue(int(engine.crossfader * 1000))
+        self.crossfader.blockSignals(False)
+        if self.btn_sync.isChecked() != engine.synced:
+            self.btn_sync.setChecked(engine.synced)
+
+        reading = engine.phase()
+        state, text = describe_phase(reading)
+        if engine.decks[0].playing or engine.decks[1].playing or reading:
+            self.phase_text.setText(text)
+            self.phase_text.setStyleSheet(
+                f"color: {_STATE_COLORS[state]}; font-size: 13px; font-weight: 600;"
+            )
+        self.phase_meter.show_reading(reading.offset_ms if reading else None, state)
+
+        left = engine.armed_beats_left()
+        progress = engine.transition_progress()
+        busy = left is not None or progress is not None
+        self.btn_cancel.setVisible(busy)
+        self.btn_mix.setEnabled(not busy)
+        if left is not None:
+            self.mix_state.setText(f"Entra en {left:.0f} beats")
+        elif progress is not None:
+            self.mix_state.setText(f"Transición: {progress * 100:.0f} %")
+        else:
+            self.mix_state.setText("")
+        direction = engine.mix_direction()
+        if direction:
+            self.btn_mix.setText(f"Mezclando {DECK_NAMES[direction[0]]} a {DECK_NAMES[direction[1]]}")
+        else:
+            outgoing = self._outgoing()
+            self.btn_mix.setText(f"Mezclar {DECK_NAMES[outgoing]} a {DECK_NAMES[1 - outgoing]}")

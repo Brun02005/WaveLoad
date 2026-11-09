@@ -63,6 +63,13 @@ class SettingsService(QObject):
         self.settings.setValue("audio_quality", quality)
         self.setting_changed.emit("audio_quality", quality)
 
+    def get_audio_format(self) -> str:
+        return self.settings.value("audio_format", "mp3")
+
+    def set_audio_format(self, audio_format: str):
+        self.settings.setValue("audio_format", audio_format)
+        self.setting_changed.emit("audio_format", audio_format)
+
     def get_use_cookies(self) -> bool:
         # Defaults to True
         return self.settings.value("use_browser_auth", "true") == "true"

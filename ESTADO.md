@@ -741,3 +741,140 @@ izquierda flexible (240–300), título del set con prioridad y la ayuda en un g
 Ventana mínima 1024×680 (antes 1280×760, más que una laptop 1080p al 125 %).
 Verificado con capturas a escala 1,25 y ventana mínima con el panel abierto.
 15 tests nuevos; 646 en verde.
+
+### 2026-11-09 — unidad 17: descargas con calidad real y detector de calidad
+**La causa:** la app forzaba `player_client: web, android, tv` en yt-dlp. Con eso YouTube
+ofrece un solo formato de audio, el `18`: un video de 360p. Por eso todo lo descargado
+decía 320 kbps y cortaba en 15–16 kHz. Medido sobre dos temas: formato 18 ≈ 16 kHz, AAC 140
+≈ 16 kHz, **Opus 251 = 20 kHz**, y Opus pasado a MP3 320 conserva los 20 kHz.
+
+**Hecho:**
+- Descarga con los clientes por defecto (Opus 251); los forzados quedan sólo como segundo
+  intento si el formato no está disponible. Vista previa y metadatos, igual. El resolver de
+  la vista previa ya no puede elegir una storyboard (`vcodec none` sin audio).
+- `core/audio_formats.py` y Ajustes → "Formato de las descargas": MP3, AIFF, FLAC, WAV. FLAC
+  fijado en 16 bits (desde Opus FFmpeg escribía 24 y pesaba más que AIFF); WAV lleva un chunk
+  ID3 con mutagen. `AssetType` suma `AUDIO_AIFF` y `AUDIO_M4A`.
+- `services/quality_service.py`: corte de agudos en dos tramos, gana el mayor. Nuevo
+  namespace derivado `quality` (`high` ≥ 19 kHz, `medium` ≥ 17, `low` el resto), columna
+  `track_analysis.spectral_cutoff_hz` por migración idempotente. Se mide en cada análisis y,
+  al arrancar, en segundo plano y con prioridad baja para lo que no se midió (0,18 s/pista).
+- Interfaz: columna "Calidad", resumen en el encabezado, panel con "Calidad real" contra
+  "El archivo dice"; `quality:low` filtrable en Colecciones.
+- `load_audio`: decodifica con FFmpeg lo que libsndfile no lee. librosa 1.0 ya no trae
+  audioread, así que importar un M4A fallaba al analizarlo. `audioread` salió del spec.
+- Corregido: `failed_items` / `skipped_downloads` sólo existían tras iniciar una tanda desde
+  la pantalla; una sesión recuperada fallaba al terminar.
+
+**Decidido:** no se ofrece "original sin re-codificar" (cambia 6.3 del plan): el mejor audio
+es Opus y Rekordbox y los CDJ no lo leen. El detector mide ancho de banda, no otros
+artefactos: un tema lo-fi también da bajo, y eso sigue siendo cierto de lo que va a sonar.
+
+**Verificado con una descarga real a AIFF** por el pipeline completo: mismo tema, de 15,8 a
+20,0 kHz, analizado y etiquetado. 48 tests nuevos; 694 en verde.
+
+**Dato:** las 87 pistas de la librería dan calidad baja: bajaron con el código viejo y hay
+que volver a descargarlas para mejorarlas. El `.exe` sigue sin probarse en una PC limpia.
+**Siguiente:** "Volver a descargar" desde el menú (a confirmar), recalibrar energía,
+limpieza de títulos en lote.
+
+### 2026-11-09 — unidad 18: volver a descargar en mejor calidad
+
+**Hecho:**
+- `services/redownload_service.py` y `workers/redownload_worker.py`: baja y convierte aparte,
+  mide el archivo nuevo y el viejo, y reemplaza sólo si gana al menos 500 Hz. El viejo va a la
+  Papelera; si no se puede mover, no cambia nada. La pista conserva etiquetas, crates y lugar
+  en la librería, y se vuelve a analizar. Sin enlace (importadas) no se ofrece.
+- Entradas: clic derecho y botón "Mejorar calidad (N)" en la Librería, con progreso y cancelar.
+  Cancelar deja terminar lo que está en curso.
+- `update_audio_path` acepta el tipo de asset, por si cambia el formato.
+- La sesión de cookies ahora tiene dueños: la cola y esta tanda no se borran el archivo entre sí.
+
+**Verificado:** dos pistas reales sobre una copia, de 15,8 y 15,0 kHz a 20,0 kHz, con BPM y tono
+recalculados y la etiqueta manual intacta. Papelera simulada en esa prueba.
+
+### 2026-11-09 — unidad 19: Descubrir, recomendaciones a partir de una canción
+
+**Hecho:**
+- Pantalla "Descubrir" (`ui/workspaces/discover_workspace.py`): se elige una canción con el
+  buscador o con clic derecho → "Buscar parecidas". Izquierda, lo que mezcla de la librería por
+  tono y BPM; clic en una sigue desde ahí. Derecha, temas nuevos para escuchar y descargar.
+- `services/recommendation_service.py`: YouTube da la radio del tema (a las importadas se las
+  busca primero); SoundCloud, una búsqueda por artista y título. Se filtran sets y previews, lo
+  que ya está en la librería (por enlace o por nombre normalizado) y lo repetido. Cada búsqueda
+  queda en memoria durante la sesión.
+- `DownloadsWorkspace.enqueue`: suma temas sin pasar por el cuadro de enlaces; si hay una tanda
+  en curso, salen al terminar. Lo pegado en el cuadro no se pierde.
+
+**Decidido:**
+- Spotify no está: cerró recomendaciones y datos de audio a apps nuevas desde el 27/11/2024, y
+  el modo desarrollo pide cuenta Premium desde febrero de 2026. Tampoco deja bajar audio. Sus
+  enlaces pegados en Descargas siguen funcionando. La pantalla lo aclara.
+- En SoundCloud, los temas con DRM no se ofrecen ni se intenta saltear la protección. Sólo se
+  sabe pidiendo cada tema, así que se consulta uno por uno antes de mostrarlo.
+
+**Corregido al verificar:**
+- La segunda tanda de una sesión emitía índices que no eran los de sus tarjetas: quedaban
+  congeladas y el resumen daba cero descargas. Pasaba también con "Nueva tanda".
+- La validación leía las cookies del navegador aunque estuvieran apagadas en Ajustes.
+
+**Verificado en vivo:** búsqueda en 4 a 7 s, preescucha de las dos fuentes y descarga de un tema
+de cada una hasta la librería. 90 tests nuevos entre las dos unidades; 784 en verde.
+
+**Dato:** el tema de SoundCloud descargado midió 16,1 kHz (calidad baja) y el de YouTube 19,9 kHz.
+Los resultados en línea no muestran BPM ni tono hasta bajarlos. El `.exe` sigue sin probarse en
+una PC limpia.
+**Siguiente:** BPM y tono de los candidatos antes de bajarlos, recalibrar energía, limpieza de
+títulos en lote.
+
+### 2026-11-09 — unidad 20: BPM y tono de temas en línea
+
+**Hecho:** `services/stream_analysis_service.py` lee 45 s del stream (desde el segundo 30) y los
+pasa por el mismo motor que la librería (`AnalysisService.analyze_samples`). Descubrir muestra
+tono, BPM y cómo le queda a la canción elegida (`describe_match`); lo que no mezcla queda
+atenuado. Dos análisis a la vez, de fondo; al cambiar de canción se descarta lo pendiente.
+Resultados en memoria durante la sesión.
+
+**Verificado en vivo:** 13 temas en 28 a 33 s, búsqueda incluida. Contra la librería: 132,0 / 132,0
+y 134,6 / 135,0 BPM, mismo tono; en un tercero el tono dio distinto (2B / 6A). Es un pedazo del
+tema: orienta, no reemplaza el análisis completo.
+
+### 2026-11-09 — unidad 21: Consola de transiciones
+
+**Hecho:**
+- `services/mix_engine.py`: dos decks, crossfader de igual potencia, keylock (WSOLA), corte de
+  graves, sync, nudge, mitad/doble tiempo y transiciones. Rampa: los dos decks van del tempo del
+  que sale al del que entra, con cambio de graves a la mitad. Corte: 2 beats, sin tocar tempos.
+  "Repetir" vuelve 8 beats antes de la entrada. Sin Qt: se prueba midiendo la señal.
+- `services/beatgrid_service.py`: tempo y fase del bombo. Busca el tempo apilando golpes y ubica
+  el ataque en el golpe promedio de todo el tema.
+- `services/transition_advisor.py`: dice si subís o bajás, cuánto, si el tono choca y qué rampa
+  conviene. Medidor: hasta 15 ms en fase, hasta 30 casi, más zapatean.
+- `infrastructure/audio_output.py`: QAudioSink en hilo propio. Sin dependencias nuevas.
+- `ui/workspaces/console_workspace.py`, `ui/widgets/deck_wave.py`. Se llega por la navegación, por
+  clic derecho (deck A o B, o dos pistas seleccionadas) y desde Descubrir, también con temas sin
+  descargar. Teclas Q y P. La Consola y el reproductor de abajo se callan entre sí.
+
+**Decidido:** la onda en detalle se dibuja en beats, así las marcas de dos temas en fase quedan
+alineadas sea cual sea su tempo. scipy se importa recién al cargar un deck: tarda más de un
+segundo y no debe pesar al abrir la app.
+
+**Corregido al verificar:**
+- La primera grilla le erraba al golpe por decenas de milisegundos: medía la vibración del bombo.
+- Mitad de tiempo: el factor estaba invertido en la velocidad, la alineación y la entrada.
+- El corte de graves dejaba pasar casi la mitad a 60 Hz (restaba un pasabajos desfasado).
+- El medidor marcaba falsos desfases al leer los decks mientras el hilo de audio los movía.
+- El modo Corte cruzaba durante el largo elegido: con tempos distintos, eso zapatea.
+
+**Verificado:** 105 tests nuevos; 889 en verde. Transición real de 129 a 155 BPM con la salida
+de audio andando a volumen 0: 14,1 s reales y 14,1 s de audio, cero cortes, desfase de grilla
+menor a 5 ms. Render: 0,34 ms de mediana y 1,46 ms el peor, con límite de 23 ms. Grillas sobre 30
+temas reales: 29 con pulso claro; entre pares, 2 ms de mediana, 86 % dentro de 15 ms, peor 40 ms.
+
+**Dato:** nadie escuchó esto todavía. Falta juzgar a oído cómo suena el keylock con saltos grandes
+y si los umbrales del medidor y del consejo son los correctos. No se detecta el primer tiempo del
+compás: "cada 4 beats" se cuenta desde la grilla, y la frase se acomoda eligiendo a mano el punto
+de entrada. Una sola salida de audio: no hay preescucha por auriculares. Cada deck ocupa unos
+150 MB por 7 minutos de tema. Algunos BPM guardados están corridos (161,2 contra 160 reales).
+**Siguiente:** ajustar con lo que diga el oído, llevar el BPM preciso de la grilla a la librería,
+detectar el primer tiempo del compás.

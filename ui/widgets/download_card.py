@@ -176,7 +176,7 @@ class DownloadCard(QWidget):
         self._set_state_icon(Icons.DOWNLOADING, ACCENT)
 
         if "Convirtiendo" in text:
-            self.status_label.setText("Convirtiendo a MP3")
+            self.status_label.setText(text.rstrip("."))
             self._set_state_icon(Icons.CONVERTING, ACCENT)
             self.progress_bar.setRange(0, 0) # Efecto pulso / indefinido
             self.percent_label.setText("")

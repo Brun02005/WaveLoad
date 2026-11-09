@@ -50,6 +50,13 @@ class TrackRepository(ABC):
         pass
 
     @abstractmethod
+    def save_quality(self, track_id: uuid.UUID, spectral_cutoff: Optional[float]) -> None:
+        """
+        Stores the measured high-frequency cutoff of a track's audio.
+        """
+        pass
+
+    @abstractmethod
     def delete_many(self, track_ids: List[str]) -> int:
         """
         Deletes several tracks (and everything that hangs from them) in a
@@ -58,7 +65,7 @@ class TrackRepository(ABC):
         pass
 
     @abstractmethod
-    def update_audio_path(self, track_id: str, new_path: str) -> bool:
+    def update_audio_path(self, track_id: str, new_path: str, asset_type=None) -> bool:
         """
         Points a track's audio asset at a new location (the file was moved).
         Raises ValueError if that path already belongs to another track.
