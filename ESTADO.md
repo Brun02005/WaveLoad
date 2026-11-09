@@ -940,3 +940,45 @@ regresiones inyectadas, todas detectadas.
 **Sin verificar:** el .exe no se recompiló con estos cambios.
 **Pendiente:** conseguir el vector original del logo, si existe. Mientras tanto, la fuente
 de verdad es la reconstrucción de `ui/theme/brand.py`.
+
+### 2026-11-09 — unidad 23: empatar a mano, cues automáticos y guía
+
+**Hecho:**
+- Empate a mano. La onda en detalle se dibuja en tiempo real, igual para los dos decks, y se agarra
+  con el mouse: arrastrar corre el tema, un clic lleva ese punto a la línea (con imán de 60 ms al
+  golpe si el pulso es claro), la rueda ajusta de a 4 ms. Sonando, un corrimiento chico se hace
+  acelerando o frenando un instante (`MixEngine.shift`, sin cortar el audio).
+- "Tocar los dos" (o barra espaciadora en la Consola) arranca los dos en la misma porción de audio.
+  Tempo con `−` y `+` de a 0,05 BPM y control de a 0,01 %. El mensaje dice cuál va más rápido y por
+  cuántos BPM. Lo automático pasó a segundo plano: "Sincronizar" y "Mezcla automática".
+- `services/auto_cue_service.py`: lee la estructura por los graves de cada compás y encuentra el
+  primer tiempo del compás. "Cues automáticos" marca entrada, antes del drop, drops, quiebre y
+  salida, siempre en los mismos botones (1 entrada, 2 drop, 3 quiebre, 4 segundo drop, 8 salida). No
+  pisa lo marcado a mano, y "Quitar automáticos" saca sólo lo suyo. `track_cues` suma `label` y
+  `origin` por migración. Las transiciones ahora entran en el uno real del compás.
+- `ui/dialogs/console_guide_dialog.py`: guía con Empatar a mano, Memory cues, Hot cues y Cues
+  automáticos, con los nombres de los botones. Un tema sin cues ofrece marcarlos o aprender, y cada
+  botón explica para qué sirve su punto.
+
+**Corregido al verificar:**
+- La onda se dibujaba corrida respecto del audio: 200,45 puntos por segundo leídos como 200, unos
+  68 ms a los 30 s y cada vez más. Con esto, un clic sobre un golpe caía en otro lado.
+- La marca de beat quedaba en la subida de los graves, hasta 25 ms después del clic del bombo, y un
+  cue le cortaba el ataque. Ahora va al arranque del golpe.
+- Un tramo con pocos graves en la intro se tomaba como silencio, y corría entrada y drop.
+
+**Decidido:** alinear por el arranque del golpe y no por los graves. Entre pares de temas (29 con
+pulso claro), la diferencia típica de arranque baja de 17 a 5 ms, y la de graves sube de 2 a 12 ms.
+Las cifras de la unidad 21 (2 ms, 86 % dentro de 15 ms) miraban sólo los graves. Con la medida de
+arranque, 53 % queda dentro de 15 ms; esa medida se satura cuando hay otros sonidos sobre el golpe,
+así que es una cota pobre. El resto se corrige a mano, que es lo que agrega esta unidad.
+
+**Verificado:** 1037 tests en verde. Recorrido real con volumen 0: cues automáticos en temas reales,
+clic en la onda, tocar los dos, afinar de 129 a 132 BPM, arrastrar hasta dejar la fase en 0 ms, sin
+cortes. Estructura sobre 22 temas: las partes salen en 8, 16 y 32 compases casi siempre.
+
+**Dato:** nadie escuchó esto todavía, y es lo que falta. La estructura se lee por la energía: falla
+en temas sin bombo o con graves parejos. Un cue marcado antes de este cambio queda donde estaba,
+hasta 25 ms después del arranque del golpe. Los cues automáticos sólo se generan al pedirlos, tema
+por tema; no hay todavía marcado en lote para un set.
+**Siguiente:** lo que diga el oído; marcar en lote los temas de un set.
