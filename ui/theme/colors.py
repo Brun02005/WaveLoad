@@ -189,6 +189,13 @@ SCROLLBAR_HANDLE_HOVER = "#4A4840"
 # Grafo
 # ---------------------------------------------------------------------------
 
+HOT_CUE_COLORS = (
+    PRIMARY_ORANGE, PRIMARY_RED, STATUS_INFO, "#3FB97A",
+    "#C678DD", "#E5C07B", "#56B6C2", "#E06C9F",
+)
+"""Uno por hot cue, los ocho distintos entre sí. Cada cue conserva su color, así
+que son categorías: no siguen la regla del lima."""
+
 GRAPH_COMMUNITY_COLORS = (
     "#E8DFCF", "#8C7CF0", "#E2724A", "#4CAF6E", "#E0A83A", "#D4537E",
     "#5B8DEF", "#3FBFA0", "#B57BE0", "#E0574A", "#A89A82", "#4A9DE0",

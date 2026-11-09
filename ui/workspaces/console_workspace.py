@@ -26,7 +26,7 @@ from ui.components.tables import camelot_qcolors
 from ui.shell.player_bar import SeekSlider
 from ui.theme.colors import (
     ACCENT, ACCENT_LINE, ACCENT_SOFT, BORDER_SUBTLE, PRIMARY_ORANGE, PRIMARY_RED, STATUS_VALID,
-    TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
+    TEXT_INVERSE, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
 )
 from ui.theme.icons import Icons
 from ui.widgets.console_browser import ConsoleBrowser, TRACKS_MIME, decode_track_ids
@@ -78,7 +78,7 @@ class _HotCuePad(QPushButton):
             self.setToolTip(f"Hot cue {self.slot + 1}, en {_time_text(cue.position)}: clic para "
                             "saltar, clic derecho para borrarlo o moverlo")
             self.setStyleSheet(
-                f"QPushButton {{ color: #0B0C0E; background-color: {HOT_CUE_COLORS[self.slot]};"
+                f"QPushButton {{ color: {TEXT_INVERSE}; background-color: {HOT_CUE_COLORS[self.slot]};"
                 " font-weight: 700; border: none; border-radius: 6px; }"
             )
 

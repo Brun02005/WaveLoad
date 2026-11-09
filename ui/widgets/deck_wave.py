@@ -16,16 +16,15 @@ from PySide6.QtGui import QColor, QImage, QPainter, QPen
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from ui.theme.colors import (
-    ACCENT, BORDER_DEFAULT, PRIMARY_ORANGE, PRIMARY_RED, STATUS_VALID, SURFACE_1, SURFACE_3,
-    TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
+    ACCENT, BORDER_DEFAULT, HOT_CUE_COLORS, PRIMARY_ORANGE, PRIMARY_RED, STATUS_VALID,
+    SURFACE_1, SURFACE_3, TEXT_INVERSE, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
 )
 
 from domain.cues import HOT, MEMORY
 
 PIXELS_PER_BEAT = 96
 _COLOR_FULL = (92, 98, 106)
-HOT_CUE_COLORS = ("#E8A13A", "#F2545B", "#5B8DEF", "#3FB97A", "#C678DD", "#E5C07B", "#56B6C2", "#E06C9F")
-MEMORY_COLOR = "#ECEDEF"
+MEMORY_COLOR = TEXT_PRIMARY
 
 
 def _rgb(hex_color: str):
@@ -61,7 +60,7 @@ def _paint_flag(painter: QPainter, x: float, cue):
         return
     box = QRectF(x, 0, 13, 13)
     painter.drawRect(box)
-    painter.setPen(QColor("#0B0C0E"))
+    painter.setPen(QColor(TEXT_INVERSE))
     font = painter.font()
     font.setPixelSize(10)
     font.setBold(True)
