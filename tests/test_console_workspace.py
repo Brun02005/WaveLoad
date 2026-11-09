@@ -131,6 +131,7 @@ class TestConsole:
         console._on_mix()
         console._tick()
         assert console.btn_mix.text() == "Mezclando A a B" and not console.btn_mix.isEnabled()
+        assert console.btn_both.text() == "Parar los dos"
         assert not console.btn_cancel.isHidden()
 
     def test_a_failed_load_keeps_showing_which_track_it_was(self, console):

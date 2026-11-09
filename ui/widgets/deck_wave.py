@@ -4,8 +4,10 @@ ui/widgets/deck_wave.py
 Lo que se ve de un deck: la onda en detalle, que corre bajo una línea fija; el tema
 entero, para saltar; y el medidor de cuánto se pisan los golpes.
 
-La onda en detalle se dibuja en beats, no en segundos. Con eso, si dos temas están en
-fase, sus marcas quedan una arriba de la otra sin importar el tempo de cada uno.
+La onda en detalle se dibuja en tiempo real, igual para los dos decks. Con tempos
+distintos sus marcas de beat quedan separadas de otra forma, y eso es lo que se mira
+para empatar a mano. Se agarra con el mouse: arrastrar corre el tema, un clic lleva ese
+punto a la línea, y la rueda hace el ajuste fino.
 """
 
 from typing import Optional
@@ -20,9 +22,11 @@ from ui.theme.colors import (
     SURFACE_1, SURFACE_3, TEXT_INVERSE, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
 )
 
-from domain.cues import HOT, MEMORY
+from domain.cues import HOT, LABEL_PURPOSE, MEMORY
 
-PIXELS_PER_BEAT = 96
+PIXELS_PER_SECOND = 200
+_DRAG_THRESHOLD_PX = 3
+WHEEL_STEP_SECONDS = 0.004
 _COLOR_FULL = (92, 98, 106)
 MEMORY_COLOR = TEXT_PRIMARY
 
@@ -71,6 +75,8 @@ def _paint_flag(painter: QPainter, x: float, cue):
 class ZoomWave(QWidget):
     """La onda alrededor de lo que está sonando. También recibe temas arrastrados."""
     tracks_dropped = Signal(list)
+    shift_requested = Signal(float)    # segundos del tema; positivo, hacia adelante
+    point_clicked = Signal(float)      # segundo del tema sobre el que se hizo clic
 
     def __init__(self, color: str = ACCENT, parent=None, name: str = ""):
         super().__init__(parent)
@@ -81,9 +87,56 @@ class ZoomWave(QWidget):
         self._color = color
         self._low_color = _rgb(color)
         self._drop_hover = False
+        self._press_x: Optional[float] = None
+        self._last_x = 0.0
+        self._dragging = False
         self.setMinimumHeight(56)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.setAcceptDrops(True)
+        self.setCursor(Qt.OpenHandCursor)
+        self.setToolTip("Arrastrá para correr el tema. Clic en un golpe para llevarlo a la línea. "
+                        "Rueda del mouse para el ajuste fino.")
+
+    def _scale(self) -> float:
+        """Píxeles por segundo del tema: si se toca más rápido, entran más segundos."""
+        return PIXELS_PER_SECOND / max(self.deck.rate, 0.01)
+
+    def seconds_at(self, x: float) -> float:
+        return self.deck.seconds() + (x - self.width() // 2) / self._scale()
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and self.deck is not None and self.deck.loaded:
+            self._press_x = self._last_x = event.position().x()
+            self._dragging = False
+            self.setCursor(Qt.ClosedHandCursor)
+
+    def mouseMoveEvent(self, event):
+        if self._press_x is None:
+            return
+        x = event.position().x()
+        if not self._dragging and abs(x - self._press_x) < _DRAG_THRESHOLD_PX:
+            return
+        self._dragging = True
+        # La onda sigue a la mano: llevarla a la derecha es volver atrás en el tema.
+        self.shift_requested.emit((self._last_x - x) / self._scale())
+        self._last_x = x
+
+    def mouseReleaseEvent(self, event):
+        if self._press_x is None or event.button() != Qt.LeftButton:
+            return
+        self.setCursor(Qt.OpenHandCursor)
+        if not self._dragging:
+            self.point_clicked.emit(self.seconds_at(event.position().x()))
+        self._press_x = None
+        self._dragging = False
+
+    def wheelEvent(self, event):
+        if self.deck is None or not self.deck.loaded:
+            return
+        notches = event.angleDelta().y() / 120.0
+        if notches:
+            self.shift_requested.emit(notches * WHEEL_STEP_SECONDS)
+            event.accept()
 
     def set_track(self, deck, waveform):
         self.deck = deck
@@ -121,27 +174,30 @@ class ZoomWave(QWidget):
         deck, waveform = self.deck, self.waveform
         if deck is not None and deck.loaded and waveform is not None and width > 0 and height > 0:
             grid = deck.grid
-            spread = PIXELS_PER_BEAT * deck.fold
-            now = grid.beat_at(deck.seconds())
-            beats = now + (np.arange(width) - center_x) / spread
-            indices = ((grid.first_beat + beats * grid.period) * waveform.rate).astype(np.int64)
+            scale = self._scale()
+            now = deck.seconds()
+            seconds = now + (np.arange(width) - center_x) / scale
+            indices = (seconds * waveform.rate).astype(np.int64)
             valid = (indices >= 0) & (indices < waveform.full.size)
             full = np.where(valid, waveform.full[np.clip(indices, 0, waveform.full.size - 1)], 0.0)
             lows = np.where(valid, waveform.lows[np.clip(indices, 0, waveform.lows.size - 1)], 0.0)
             painter.drawImage(0, 0, _wave_image(full, lows, width, height, self._low_color))
 
-            first = int(np.floor(beats[0]))
-            for beat in range(first, int(np.ceil(beats[-1])) + 1):
-                x = center_x + (beat - now) * spread
+            first = int(np.floor(grid.beat_at(seconds[0])))
+            for beat in range(first, int(np.ceil(grid.beat_at(seconds[-1]))) + 1):
+                x = center_x + (grid.time_of(beat) - now) * scale
                 strong = beat % 4 == 0
                 painter.setPen(QPen(QColor(TEXT_SECONDARY if strong else BORDER_DEFAULT), 1))
                 painter.drawLine(QPointF(x, 0), QPointF(x, height if strong else height * 0.25))
             for cue in self.cues:
-                x = center_x + (grid.beat_at(cue.position) - now) * spread
+                x = center_x + (cue.position - now) * scale
                 if -14 <= x <= width:
                     painter.setPen(QPen(QColor(_cue_color(cue)), 1))
                     painter.drawLine(QPointF(x, 0), QPointF(x, height))
                     _paint_flag(painter, x, cue)
+                    if cue.label:
+                        painter.setPen(QColor(_cue_color(cue)))
+                        painter.drawText(QPointF(x + 16, 11), cue.label)
         else:
             painter.setPen(QColor(TEXT_MUTED))
             painter.drawText(QRect(0, 0, center_x - 12, height), Qt.AlignRight | Qt.AlignVCenter,

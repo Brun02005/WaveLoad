@@ -87,7 +87,7 @@ class MainWindow(QMainWindow):
         # no se pierde al tipear.
         from PySide6.QtGui import QKeySequence, QShortcut  # noqa: PLC0415
         self._play_shortcut = QShortcut(QKeySequence(Qt.Key_Space), self)
-        self._play_shortcut.activated.connect(self.audio_player_service.toggle_current)
+        self._play_shortcut.activated.connect(self._on_space)
 
         # 3. Instantiate Workspaces
         self.downloads_ws = DownloadsWorkspace(
@@ -324,6 +324,13 @@ class MainWindow(QMainWindow):
         queued = self.analysis_coordinator.analyze_library(tracks, force=True)
         if queued == 0 and not self.analysis_coordinator.engine_error():
             QMessageBox.information(self, "WaveLoad", "No hay pistas para analizar.")
+
+    def _on_space(self):
+        """En la Consola, la barra toca los dos decks; en el resto, el reproductor."""
+        if self.shell.workspace_stack.currentWidget() is self.console_ws:
+            self.console_ws.toggle_both()
+        else:
+            self.audio_player_service.toggle_current()
 
     def _on_set_to_console(self, track_ids: list):
         self._on_navigation_requested("console")

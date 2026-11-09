@@ -31,6 +31,8 @@ _BASS_HZ = 180.0
 _BASS_SECTIONS = 2         # un filtro de orden 4
 _TARGET_RMS = 0.18         # para que los dos temas suenen parejo
 _MAX_TRIM = 2.0
+_MAX_BEND = 0.25           # cuánto puede acelerarse o frenarse para acomodar un corrimiento
+_SHIFT_AS_JUMP_SECONDS = 0.5  # más que esto ya no es acomodar: se salta
 _HEADROOM = 0.8
 _LIMIT_FROM = 0.8
 
@@ -86,6 +88,7 @@ class Deck:
         self.playing = False
         self.rate = 1.0
         self.nudge = 0.0           # empujón momentáneo, en proporción del tempo
+        self.bend = 0.0            # frames que faltan correr, sonando, sin cortar el audio
         self.keylock = True
         self.bass_on = True
         self.fold = 1.0
@@ -130,7 +133,9 @@ class Deck:
 
     def seek(self, frames: float):
         self.position = float(min(max(frames, 0.0), max(self.length - 1, 0)))
+        self.bend = 0.0
         self._reset_stretch()
+        self._gain = 0.0    # entra con un fundido mínimo: si no, un salto se oye como un clic
 
     def _reset_stretch(self):
         self._overlap[:] = 0.0
@@ -148,6 +153,11 @@ class Deck:
         """``HOP`` frames ya con ganancia y graves aplicados. Siempre avanza exacto
         ``rate * HOP``: lo que se acomoda para empalmar nunca se acumula."""
         rate = self.rate * (1.0 + self.nudge)
+        if self.bend:
+            limit = rate * HOP * _MAX_BEND
+            step = max(-limit, min(limit, self.bend))
+            self.bend -= step
+            rate += step / HOP
         if self.keylock:
             out = self._hop_keylock(rate)
         else:
@@ -229,6 +239,7 @@ class TransitionState:
 class PhaseReading:
     offset_ms: float        # + es que B va adelantado
     tempo_gap: float        # proporción entre tempos; 0 es que no se separan
+    bpm: float = 0.0        # tempo de A, para decir la diferencia en BPM
 
 
 class MixEngine:
@@ -314,6 +325,32 @@ class MixEngine:
                 frames = deck.grid.time_of(target + offset) * self.sample_rate
             deck.seek(frames)
 
+    def shift(self, index: int, frames: float):
+        """Corre el tema lo que se pidió a mano. Parado se mueve y ahí va a entrar. Sonando
+        y si es poco, se acelera o frena un instante: no se corta y se oye como empujar un
+        disco."""
+        with self.lock:
+            deck = self.decks[index]
+            if not deck.loaded:
+                return
+            if not deck.playing:
+                deck.seek(deck.position + frames)
+                deck.cue = deck.position
+            elif abs(frames) >= _SHIFT_AS_JUMP_SECONDS * self.sample_rate:
+                deck.seek(deck.position + frames)
+            else:
+                deck.bend += frames
+
+    def play_together(self, playing: bool):
+        """Arranca o para los dos en la misma porción de audio: es lo que permite
+        dejarlos empatados con el clic en cada onda y que sigan así al darle play."""
+        with self.lock:
+            for deck in self.decks:
+                if deck.loaded:
+                    deck.playing = playing
+            if not playing:
+                self.cancel_transition()
+
     def set_keylock(self, index: int, enabled: bool):
         with self.lock:
             deck = self.decks[index]
@@ -335,7 +372,7 @@ class MixEngine:
             # Sin el empujón: es momentáneo, no una diferencia de tempo.
             bpm_a = a.grid.bpm * a.rate
             bpm_b = b.grid.bpm * b.rate * fold
-            return PhaseReading(diff * 60000.0 / bpm_a, (bpm_b - bpm_a) / bpm_a)
+            return PhaseReading(diff * 60000.0 / bpm_a, (bpm_b - bpm_a) / bpm_a, bpm_a)
 
     def start_transition(self, outgoing: int, beats: float, mode: str = MODE_RAMP,
                          quantize: float = 4.0) -> bool:

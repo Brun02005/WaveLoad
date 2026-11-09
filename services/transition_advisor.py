@@ -17,6 +17,8 @@ PHASE_OK_MS = 15.0
 PHASE_WARN_MS = 30.0
 # Con esta diferencia de tempo se separan en pocos compases, aunque ahora coincidan.
 TEMPO_DRIFT = 0.002
+# Por debajo de esto tarda mucho en notarse, pero a mano se puede afinar más.
+TEMPO_CLOSE = 0.0004
 
 # Hasta cuánto se banca una rampa según su largo, en proporción del tempo.
 _SHORT_RAMP = 0.03
@@ -52,8 +54,14 @@ def describe_phase(reading) -> tuple:
     if reading is None:
         return "idle", "Poné a sonar los dos para ver si se pisan"
     offset = abs(reading.offset_ms)
-    if abs(reading.tempo_gap) >= TEMPO_DRIFT:
-        return "clash", f"Distinto tempo ({reading.tempo_gap * 100:+.1f} %): se van a separar"
+    gap = abs(reading.tempo_gap)
+    if gap >= TEMPO_CLOSE:
+        bpm = getattr(reading, "bpm", 0.0)
+        difference = f"{gap * bpm:.2f} BPM" if bpm else f"{gap * 100:.1f} %"
+        faster = "más rápido" if reading.tempo_gap > 0 else "más lento"
+        if gap >= TEMPO_DRIFT:
+            return "clash", f"B va {difference} {faster}: se van a separar"
+        return "warn", f"Casi igual: B va {difference} {faster}"
     if offset <= PHASE_OK_MS:
         return "ok", "En fase: los golpes caen juntos"
     if offset <= PHASE_WARN_MS:

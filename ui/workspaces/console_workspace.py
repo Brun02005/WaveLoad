@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QComboBox, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QSplitter, QVBoxLayout, QWidget,
 )
 
-from domain.cues import HOT_SLOTS
+from domain.cues import HOT_SLOTS, LABEL_PURPOSE
 from services.cue_service import TrackCues
 
 from services.mix_engine import CUT_BEATS, MODE_CUT, MODE_RAMP, MixEngine
@@ -23,6 +23,7 @@ from services.transition_advisor import (
 from ui.components.buttons import WLGhostButton, WLIconButton, WLPrimaryButton, WLSecondaryButton
 from ui.components.library_picker import ElidedLabel
 from ui.components.tables import camelot_qcolors
+from ui.dialogs.console_guide_dialog import AUTO_GUIDE, ConsoleGuideDialog, HOT_GUIDE, MATCHING
 from ui.shell.player_bar import SeekSlider
 from ui.theme.colors import (
     ACCENT, ACCENT_LINE, ACCENT_SOFT, BORDER_SUBTLE, PRIMARY_ORANGE, PRIMARY_RED, STATUS_VALID,
@@ -38,6 +39,10 @@ DECK_COLORS = (ACCENT, PRIMARY_ORANGE)
 DECK_NAMES = ("A", "B")
 PLAY_KEYS = ("Q", "P")
 TEMPO_RANGE = 0.20          # ±20 % en el control de cada deck
+TEMPO_STEPS = 10000         # el control va de a 0,01 %
+FINE_BPM_STEP = 0.05
+# Un clic cerca de un golpe se lleva al golpe: con el mouse no se le pega al milisegundo.
+CLICK_SNAP_SECONDS = 0.06
 NUDGE = 0.04
 ACTIVE_MS = 33
 IDLE_MS = 200
@@ -75,8 +80,10 @@ class _HotCuePad(QPushButton):
                 f"QPushButton:hover {{ color: {TEXT_PRIMARY}; }}"
             )
         else:
-            self.setToolTip(f"Hot cue {self.slot + 1}, en {_time_text(cue.position)}: clic para "
-                            "saltar, clic derecho para borrarlo o moverlo")
+            name = f"{cue.label}, en {_time_text(cue.position)}" if cue.label \
+                else f"Hot cue {self.slot + 1}, en {_time_text(cue.position)}"
+            why = f"\n{LABEL_PURPOSE[cue.label]}" if cue.label in LABEL_PURPOSE else ""
+            self.setToolTip(f"{name}: clic para saltar, clic derecho para borrarlo o moverlo{why}")
             self.setStyleSheet(
                 f"QPushButton {{ color: {TEXT_INVERSE}; background-color: {HOT_CUE_COLORS[self.slot]};"
                 " font-weight: 700; border: none; border-radius: 6px; }"
@@ -103,6 +110,7 @@ class DeckPanel(QFrame):
         self.key: Optional[str] = None
         self.cues = TrackCues()
         self._updating = False
+        self._tip_is_result = False
         self.setObjectName("wl_consoleDeck")
         self._paint_border(False)
         self.setAcceptDrops(True)
@@ -143,7 +151,7 @@ class DeckPanel(QFrame):
         tempo = QHBoxLayout()
         tempo.setSpacing(8)
         self.bpm = QLabel("—")
-        self.bpm.setFixedWidth(76)
+        self.bpm.setFixedWidth(84)
         self.bpm.setStyleSheet(f"color: {TEXT_PRIMARY}; font-size: 20px; font-weight: 600;")
         tempo.addWidget(self.bpm)
         column = QVBoxLayout()
@@ -152,11 +160,25 @@ class DeckPanel(QFrame):
         self.bpm_detail.setObjectName("wl_caption")
         column.addWidget(self.bpm_detail)
         self.tempo_slider = SeekSlider(Qt.Horizontal)
-        self.tempo_slider.setRange(int(-TEMPO_RANGE * 1000), int(TEMPO_RANGE * 1000))
+        self.tempo_slider.setRange(int(-TEMPO_RANGE * TEMPO_STEPS), int(TEMPO_RANGE * TEMPO_STEPS))
         self.tempo_slider.setToolTip("Tempo de este deck, hasta 20 % para cada lado")
         self.tempo_slider.valueChanged.connect(self._on_tempo_slider)
         column.addWidget(self.tempo_slider)
         tempo.addLayout(column, 1)
+        for text, step, tooltip in (("−", -FINE_BPM_STEP, "Bajar 0,05 BPM. Mantené apretado para seguir."),
+                                    ("+", FINE_BPM_STEP, "Subir 0,05 BPM. Mantené apretado para seguir.")):
+            fine = WLSecondaryButton(text)
+            fine.setFixedWidth(34)
+            fine.setToolTip(tooltip)
+            fine.setAutoRepeat(True)
+            fine.setAutoRepeatDelay(350)
+            fine.setAutoRepeatInterval(60)
+            fine.clicked.connect(lambda _=False, s=step: self._fine_tempo(s))
+            tempo.addWidget(fine)
+            if step < 0:
+                self.btn_tempo_down = fine
+            else:
+                self.btn_tempo_up = fine
         self.btn_native = WLGhostButton("Original")
         self.btn_native.setToolTip("Volver al tempo original del tema")
         self.btn_native.clicked.connect(lambda: self.console.reset_tempo(self.index))
@@ -199,6 +221,11 @@ class DeckPanel(QFrame):
         self.btn_keylock.setChecked(True)
         self.btn_keylock.clicked.connect(lambda on: self.engine.set_keylock(self.index, on))
         toggles.addWidget(self.btn_keylock, 1)
+        self.btn_auto = WLSecondaryButton("Cues automáticos")
+        self.btn_auto.setToolTip("Marca entrada, drops, quiebres y salida según la estructura del "
+                                 "tema. No pisa lo que marcaste vos.")
+        self.btn_auto.clicked.connect(self._on_auto_cues)
+        toggles.addWidget(self.btn_auto, 1)
         layout.addLayout(toggles)
 
         pads = QHBoxLayout()
@@ -235,6 +262,15 @@ class DeckPanel(QFrame):
         memories.addWidget(self.btn_memory_list)
         layout.addLayout(memories)
 
+        self.cue_tip = QLabel("")
+        self.cue_tip.setObjectName("wl_caption")
+        self.cue_tip.setWordWrap(True)
+        self.cue_tip.setTextFormat(Qt.RichText)
+        self.cue_tip.setTextInteractionFlags(Qt.TextBrowserInteraction)
+        self.cue_tip.linkActivated.connect(self._on_tip_link)
+        self.cue_tip.setVisible(False)
+        layout.addWidget(self.cue_tip)
+
         self.warning = QLabel("")
         self.warning.setObjectName("wl_caption")
         self.warning.setWordWrap(True)
@@ -248,6 +284,7 @@ class DeckPanel(QFrame):
     def _set_controls_enabled(self, enabled: bool):
         for control in (self.btn_play, self.btn_cue, self.btn_slow, self.btn_fast, self.btn_bass,
                         self.btn_keylock, self.tempo_slider, self.btn_native, self.btn_memory,
+                        self.btn_tempo_down, self.btn_tempo_up, self.btn_auto,
                         self.btn_memory_previous, self.btn_memory_next, self.btn_memory_list,
                         *self.pads):
             control.setEnabled(enabled)
@@ -279,6 +316,7 @@ class DeckPanel(QFrame):
 
     def set_cues(self, cues: TrackCues):
         self.cues = cues
+        self._tip_is_result = False
         self._refresh_cues()
 
     def _refresh_cues(self):
@@ -288,6 +326,49 @@ class DeckPanel(QFrame):
         everything = self.cues.all()
         self.overview.set_cues(everything)
         self.console.waves[self.index].set_cues(everything)
+        self.btn_auto.setText("Quitar automáticos" if self.cues.has_automatic() else "Cues automáticos")
+        # Un tema sin marcas es el momento de ofrecer las dos opciones, y de enseñar.
+        if self.deck.loaded and not everything:
+            self._show_tip("Este tema no tiene cues. <a href='auto'>Marcalos automáticamente</a>, "
+                           "agregalos vos con los botones, o <a href='guide'>aprendé cómo se usan</a>.")
+        elif not self._tip_is_result:
+            self.cue_tip.setVisible(False)
+
+    def _show_tip(self, html: str, is_result: bool = False):
+        self._tip_is_result = is_result
+        # Qt pinta los enlaces de azul oscuro: sobre este fondo casi no se leen.
+        styled = html.replace("<a ", f"<a style='color: {ACCENT};' ")
+        self.cue_tip.setText(f"<span>{styled}</span>")
+        self.cue_tip.setVisible(True)
+
+    def _on_tip_link(self, link: str):
+        if link == "auto":
+            self._on_auto_cues()
+        elif link == "guide-auto":
+            self.console.open_guide(AUTO_GUIDE)
+        else:
+            self.console.open_guide(HOT_GUIDE)
+
+    def _on_auto_cues(self):
+        if self.cues.has_automatic():
+            self.cues.clear_automatic()
+            self._tip_is_result = False
+            self._refresh_cues()
+            return
+        loaded = self.console.loaded[self.index]
+        suggestions = loaded.suggestions if loaded else ()
+        if not suggestions:
+            self._show_tip("No pude leer la estructura de este tema: no tiene un pulso claro o es "
+                           "muy corto. Marcá los cues a mano, con los botones.", is_result=True)
+            return
+        added, skipped = self.cues.apply_suggestions(suggestions)
+        self._tip_is_result = True
+        self._refresh_cues()
+        text = f"Marqué {added} cues con la estructura del tema."
+        if skipped:
+            text += f" {skipped} ya estaban ocupados por los tuyos y no los toqué."
+        self._show_tip(f"{text} Revisalos: <a href='guide-auto'>cómo los elige</a>.", is_result=True)
+        self.console.place_if_stopped(self.index)
 
     def _here(self) -> float:
         """Dónde marcar: sobre el golpe más cercano, salvo que el tema no tenga pulso claro."""
@@ -339,11 +420,14 @@ class DeckPanel(QFrame):
             menu.addAction("Todavía no hay memorias").setEnabled(False)
             return
         for cue in memories:
-            menu.addAction(f"Ir a {_time_text(cue.position)}",
-                           lambda c=cue: self.console.jump_to(self.index, c.position))
+            name = f"{_time_text(cue.position)}  {cue.label}" if cue.label else _time_text(cue.position)
+            action = menu.addAction(f"Ir a {name}",
+                                    lambda c=cue: self.console.jump_to(self.index, c.position))
+            action.setToolTip(LABEL_PURPOSE.get(cue.label, ""))
         erase = menu.addMenu("Borrar")
         for cue in memories:
-            erase.addAction(_time_text(cue.position), lambda c=cue: self._remove_memory(c))
+            name = f"{_time_text(cue.position)}  {cue.label}" if cue.label else _time_text(cue.position)
+            erase.addAction(name, lambda c=cue: self._remove_memory(c))
 
     def _remove_memory(self, cue):
         self.cues.remove_memory(cue)
@@ -406,13 +490,13 @@ class DeckPanel(QFrame):
         self.overview.update()
         if not deck.loaded or not deck.grid:
             return
-        self.bpm.setText(f"{deck.effective_bpm:.1f}")
+        self.bpm.setText(f"{deck.effective_bpm:.2f}")
         change = (deck.rate - 1.0) * 100
-        self.bpm_detail.setText(f"Original {deck.grid.bpm:.1f}" + (f"  ·  {change:+.1f} %" if abs(change) >= 0.05 else ""))
+        self.bpm_detail.setText(f"Original {deck.grid.bpm:.2f}" + (f"  ·  {change:+.2f} %" if abs(change) >= 0.01 else ""))
         if self.btn_bass.isChecked() != deck.bass_on:
             self.btn_bass.setChecked(deck.bass_on)
         self._updating = True
-        self.tempo_slider.setValue(int(round((deck.rate - 1.0) * 1000)))
+        self.tempo_slider.setValue(int(round((deck.rate - 1.0) * TEMPO_STEPS)))
         self._updating = False
         self._paint_chip(self.sounding_key())
 
@@ -445,7 +529,12 @@ class DeckPanel(QFrame):
     def _on_tempo_slider(self, value: int):
         if self._updating or not self.deck.grid:
             return
-        self.engine.set_tempo(self.index, self.deck.grid.bpm * (1.0 + value / 1000.0))
+        self.engine.set_tempo(self.index, self.deck.grid.bpm * (1.0 + value / TEMPO_STEPS))
+
+    def _fine_tempo(self, step: float):
+        if self.deck.grid:
+            self.engine.set_tempo(self.index, self.deck.effective_bpm + step)
+            self.refresh()
 
 
 class ConsoleWorkspace(BaseWorkspace):
@@ -497,6 +586,9 @@ class ConsoleWorkspace(BaseWorkspace):
         self.waves = (self.wave_a, self.wave_b)
         self.wave_a.tracks_dropped.connect(lambda ids: self.load_dropped(0, ids))
         self.wave_b.tracks_dropped.connect(lambda ids: self.load_dropped(1, ids))
+        for index, wave in enumerate(self.waves):
+            wave.shift_requested.connect(lambda seconds, i=index: self.shift_track(i, seconds))
+            wave.point_clicked.connect(lambda seconds, i=index: self.click_on_wave(i, seconds))
         waves_box = QWidget()
         waves = QVBoxLayout(waves_box)
         waves.setContentsMargins(0, 0, 0, 4)
@@ -547,7 +639,12 @@ class ConsoleWorkspace(BaseWorkspace):
         self.phase_meter = PhaseMeter()
         v.addWidget(self.phase_meter)
 
-        self.btn_sync = _toggle("Sincronizar", "Lleva un deck al tempo del otro y alinea los golpes")
+        self.btn_both = WLPrimaryButton("Tocar los dos")
+        self.btn_both.setToolTip("Arrancan o paran juntos, desde donde está cada uno (barra espaciadora)")
+        self.btn_both.clicked.connect(self.toggle_both)
+        v.addWidget(self.btn_both)
+
+        self.btn_sync = _toggle("Sincronizar", "Automático: lleva un deck al tempo del otro y alinea los golpes")
         self.btn_sync.clicked.connect(self._on_sync)
 
         fader = QHBoxLayout()
@@ -575,7 +672,8 @@ class ConsoleWorkspace(BaseWorkspace):
         options.addWidget(self.mode_combo, 1)
         v.addLayout(options)
 
-        self.btn_mix = WLPrimaryButton("Mezclar A a B")
+        self.btn_mix = WLSecondaryButton("Mezcla automática de A a B")
+        self.btn_mix.setToolTip("La hace sola la Consola, con el largo y el modo elegidos")
         self.btn_mix.clicked.connect(self._on_mix)
         v.addWidget(self.btn_mix)
         replay = QHBoxLayout()
@@ -601,6 +699,9 @@ class ConsoleWorkspace(BaseWorkspace):
         self.advice.setObjectName("wl_caption")
         self.advice.setWordWrap(True)
         v.addWidget(self.advice)
+        self.btn_guide = WLGhostButton("Cómo empatar a mano y usar los cues")
+        self.btn_guide.clicked.connect(lambda: self.open_guide(MATCHING))
+        v.addWidget(self.btn_guide)
         v.addStretch()
         return box
 
@@ -693,6 +794,38 @@ class ConsoleWorkspace(BaseWorkspace):
         self.browser.show_transition(index, len(rows) - 1, out_row.get("title", ""),
                                      in_row.get("title", ""))
         self._refresh_advice()
+
+    # --- a mano --------------------------------------------------------------------
+
+    def shift_track(self, index: int, seconds: float):
+        self.engine.shift(index, seconds * self.engine.sample_rate)
+        self.refresh_waves()
+
+    def click_on_wave(self, index: int, seconds: float):
+        """Lleva ese punto a la línea. Si el clic cayó cerca de un golpe, al golpe."""
+        grid = self.engine.decks[index].grid
+        if grid and grid.is_reliable:
+            beat = grid.snap(seconds)
+            if abs(beat - seconds) <= CLICK_SNAP_SECONDS:
+                seconds = beat
+        self.jump_to(index, max(seconds, 0.0))
+
+    def toggle_both(self):
+        engine = self.engine
+        if not any(deck.loaded for deck in engine.decks):
+            return
+        start = not any(deck.playing for deck in engine.decks)
+        engine.play_together(start)
+        if start:
+            self._ensure_output()
+
+    def open_guide(self, page: str = MATCHING):
+        ConsoleGuideDialog(page, self).exec()
+
+    def place_if_stopped(self, index: int):
+        if not self.engine.decks[index].playing:
+            self._place_on_load(index)
+            self.refresh_waves()
 
     def jump_to(self, index: int, seconds: float):
         self.engine.jump(index, seconds)
@@ -880,11 +1013,12 @@ class ConsoleWorkspace(BaseWorkspace):
         else:
             self.mix_state.setText("")
         direction = engine.mix_direction()
+        self.btn_both.setText("Parar los dos" if any(d.playing for d in engine.decks) else "Tocar los dos")
         if direction:
             self.btn_mix.setText(f"Mezclando {DECK_NAMES[direction[0]]} a {DECK_NAMES[direction[1]]}")
         else:
             outgoing = self._outgoing()
-            self.btn_mix.setText(f"Mezclar {DECK_NAMES[outgoing]} a {DECK_NAMES[1 - outgoing]}")
+            self.btn_mix.setText(f"Mezcla automática de {DECK_NAMES[outgoing]} a {DECK_NAMES[1 - outgoing]}")
             # Si cambió de qué deck se sale, el consejo se da en ese sentido.
             if outgoing != self._advice_outgoing:
                 self._refresh_advice()
