@@ -30,7 +30,6 @@ class Icons:
     """Nombres de iconos. Son claves de ``_PATHS``, no glifos."""
 
     # Navegación
-    APP_LOGO = "logo"
     DOWNLOAD = "download"
     LIBRARY = "library"
     GRAPH = "graph"
@@ -110,7 +109,6 @@ _FOLDER = (
 # El cuerpo de cada SVG. Heredan stroke, ancho y extremos del <svg> raíz; los
 # que llevan relleno lo piden con fill="currentColor".
 _PATHS: dict[str, str] = {
-    "logo": '<path stroke-width="2.2" d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/>',
     "download": '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
     "library": '<path d="M4 4v16M8 8v12M12 6v14M16 6l4 14"/>',
     "graph": (

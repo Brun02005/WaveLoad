@@ -110,13 +110,14 @@ PROGRESS_BAR_HEIGHT = 6
 STATUS_INDICATOR_SIZE = 10
 """Size for status LED dot indicators."""
 
-CARD_BORDER_RADIUS = 8
+# Radios generosos, como las esquinas de la marca del logo.
+CARD_BORDER_RADIUS = 10
 """Border radius for cards and elevated containers."""
 
-BUTTON_BORDER_RADIUS = 6
+BUTTON_BORDER_RADIUS = 8
 """Border radius for buttons."""
 
-INPUT_BORDER_RADIUS = 6
+INPUT_BORDER_RADIUS = 8
 """Border radius for input fields."""
 
 THUMBNAIL_WIDTH = 80

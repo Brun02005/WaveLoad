@@ -23,7 +23,7 @@ from ui.components.empty_state import WLEmptyState
 from ui.components.library_picker import ElidedLabel, LibraryPicker
 from ui.components.tables import camelot_qcolors
 from ui.theme.colors import (
-    ACCENT, BORDER_SUBTLE, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
+    ACCENT, BORDER_SUBTLE, HOVER_SOFT, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
 )
 from ui.theme.icons import Icons
 from ui.workspaces.base_workspace import BaseWorkspace
@@ -39,7 +39,6 @@ SPOTIFY_NOTE = (
     "Spotify no le da recomendaciones a apps nuevas. Un enlace de Spotify pegado en "
     "Descargas sí funciona."
 )
-HOVER_BG = "rgba(255, 255, 255, 0.04)"
 # Pocos a la vez: cada uno baja un pedazo de audio, y esto corre de fondo.
 ANALYSIS_THREADS = 2
 
@@ -67,7 +66,7 @@ class _Row(QFrame):
         self.setCursor(Qt.PointingHandCursor)
         self.setStyleSheet(
             f"QFrame#wl_discoverRow {{ border-radius: 8px; }}"
-            f"QFrame#wl_discoverRow:hover {{ background-color: {HOVER_BG}; }}"
+            f"QFrame#wl_discoverRow:hover {{ background-color: {HOVER_SOFT}; }}"
         )
         self.layout_ = QHBoxLayout(self)
         self.layout_.setContentsMargins(8, 6, 8, 6)

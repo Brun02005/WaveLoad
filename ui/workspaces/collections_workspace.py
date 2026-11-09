@@ -57,16 +57,17 @@ from ui.theme.colors import (
     ACCENT,
     ACCENT_SOFT,
     BORDER_SUBTLE,
+    CREAM_SOFT,
     DANGER_SOFT,
     PRIMARY_ORANGE,
     PRIMARY_RED,
-    STATUS_VALID,
     SURFACE_1,
     SURFACE_2,
     SURFACE_3,
     TEXT_MUTED,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
+    WARNING_SOFT,
 )
 from ui.theme.icons import Icons, icon
 from ui.theme.typography import tabular
@@ -90,9 +91,9 @@ MODE_LABELS = {
 # Texto, color y fondo de la etiqueta de modo. Cada modo tiene su color para
 # que la pila se lea de un vistazo: qué recorta, qué saca, qué agrega.
 MODE_STYLE = {
-    LayerMode.FILTER: ("filtrar", ACCENT, ACCENT_SOFT),
+    LayerMode.FILTER: ("filtrar", TEXT_PRIMARY, CREAM_SOFT),
     LayerMode.EXCLUDE: ("excluir", PRIMARY_RED, DANGER_SOFT),
-    LayerMode.UNION: ("sumar", STATUS_VALID, "rgba(63, 185, 122, 0.12)"),
+    LayerMode.UNION: ("sumar", ACCENT, ACCENT_SOFT),
 }
 
 SORT_OPTIONS = [
@@ -423,7 +424,7 @@ class CollectionsWorkspace(BaseWorkspace):
         self.lbl_warnings = QLabel("")
         self.lbl_warnings.setWordWrap(True)
         self.lbl_warnings.setStyleSheet(
-            f"color: {PRIMARY_ORANGE}; background-color: rgba(232, 161, 58, 0.08);"
+            f"color: {PRIMARY_ORANGE}; background-color: {WARNING_SOFT};"
             " border-radius: 8px; padding: 8px 12px;"
         )
         self.lbl_warnings.setVisible(False)
