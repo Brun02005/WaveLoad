@@ -61,6 +61,7 @@ WORDS = ["Dark", "Night", "Machine", "Pulse", "Echo", "Drift", "Signal", "Void",
          "Neon", "Static", "Orbit", "Ritual"]
 KEYS = ["8A", "8B", "9A", "9B", "3A", "3B", "4A", "10A", "12B", "5A", "1A", "7B"]
 FIXED_DATE = "2026-01-15T12:00:00+00:00"
+CUTOFFS_HZ = (20000, 18000, 15500)  # Una de cada nivel de la columna Calidad.
 
 
 def _prepare_environment():
@@ -103,10 +104,12 @@ def _seed_library(db):
                 (track_id, title, f"Artista {i % 6}", 300 + i * 3, FIXED_DATE, FIXED_DATE, "local"),
             )
             conn.execute(
-                "INSERT INTO track_analysis (track_id, bpm, musical_key, energy_level, analyzed_at)"
-                " VALUES (?,?,?,?,?)",
+                "INSERT INTO track_analysis (track_id, bpm, musical_key, energy_level,"
+                " spectral_cutoff_hz, analyzed_at) VALUES (?,?,?,?,?,?)",
+                # El corte ya medido: los archivos están vacíos, y sin esto la app
+                # intenta medirlos con ffmpeg en segundo plano.
                 (track_id, 124.0 + (i * 7) % 12, KEYS[i % len(KEYS)],
-                 float(1 + (i * 3) % 10), FIXED_DATE),
+                 float(1 + (i * 3) % 10), CUTOFFS_HZ[i % len(CUTOFFS_HZ)], FIXED_DATE),
             )
             audio = MUSIC_DIR / f"track_{i:02d}.mp3"
             if i != 3:
@@ -204,7 +207,7 @@ def _capture_screens(capture: Capture, window, collection_id):
     window.resize(1400, 880)
     window.settings_page.dir_path_label.setText(DISPLAYED_MUSIC_DIR)
 
-    for key in ("downloads", "library", "settings"):
+    for key in ("downloads", "discover", "library", "console", "settings"):
         window._on_navigation_requested(key)
         capture.grab(f"screen_{key}", window)
 
