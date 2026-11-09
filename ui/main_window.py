@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 
 from PySide6.QtWidgets import QApplication, QMainWindow, QMessageBox, QFileDialog
-from PySide6.QtGui import QDragEnterEvent, QDropEvent, QIcon
+from PySide6.QtGui import QDragEnterEvent, QDropEvent
 
 from core.config import APP_NAME
 from core.download_manager import DownloadManager
@@ -27,15 +27,6 @@ from ui.signals.library_signals import library_signals
 from PySide6.QtCore import Qt, QTimer, Signal
 
 
-def get_resource_path(relative_path: str) -> str:
-    """Obtiene la ruta absoluta de un recurso, soportando empaquetado con PyInstaller."""
-    if hasattr(sys, "_MEIPASS"):
-        return os.path.join(sys._MEIPASS, relative_path)
-    # Relativo al proyecto, no al directorio de trabajo: lanzado desde otra
-    # carpeta, la ventana se quedaba sin icono.
-    return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), relative_path)
-
-
 class MainWindow(QMainWindow):
     # Puente hacia el hilo de la UI: el event bus es síncrono y
     # TrackCreatedEvent se emite desde los hilos del pool de descarga.
@@ -49,10 +40,9 @@ class MainWindow(QMainWindow):
         self.resize(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)
         self.setMinimumSize(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)
 
-        # Cargar icono de la ventana
-        icon_path = get_resource_path(os.path.join("ui", "waveload_icon.png"))
-        if os.path.exists(icon_path):
-            self.setWindowIcon(QIcon(icon_path))
+        # A nivel aplicación: lo heredan la ventana y todos los diálogos.
+        from ui.theme.brand import app_icon  # noqa: PLC0415
+        QApplication.instance().setWindowIcon(app_icon())
 
         # Habilitar Drag and Drop global
         self.setAcceptDrops(True)

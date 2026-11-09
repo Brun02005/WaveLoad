@@ -31,7 +31,6 @@ _ffmpeg = _find_binary("ffmpeg")
 _ffprobe = _find_binary("ffprobe")
 
 datas = [
-    ('ui/waveload_icon.png', 'ui'),
     ('waveload_icon.ico', '.'),
     # Inter (SIL OFL): la interfaz se diseñó con ella; sin el archivo cae a
     # Segoe UI y cambian todas las medidas. La licencia viaja con la fuente.
