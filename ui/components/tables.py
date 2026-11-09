@@ -393,7 +393,9 @@ class LibraryTableDelegate(QStyledItemDelegate):
         for i in range(5):
             bar_h = 5 + i * 2
             r = QRect(x0 + i * (bar_w + gap), base_y - bar_h, bar_w, bar_h)
-            painter.setBrush(QColor(ACCENT) if i < filled else QColor(BORDER_DEFAULT))
+            # Crema, no acento: son datos y se repiten en cada fila. En lima, la
+            # columna entera le gana a la acción principal de la pantalla.
+            painter.setBrush(QColor(TEXT_SECONDARY) if i < filled else QColor(BORDER_DEFAULT))
             painter.drawRoundedRect(r, 1, 1)
 
     def sizeHint(self, option: QStyleOptionViewItem, index: QModelIndex) -> QSize:
