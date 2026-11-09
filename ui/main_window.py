@@ -108,7 +108,10 @@ class MainWindow(QMainWindow):
         )
         self.library_ws = LibraryWorkspace()
         self.settings_ws = SettingsWorkspace(self.settings_page)
-        self.graph_ws = GraphWorkspace(library_service=self.library_service)
+        from storage.cue_repository import SqliteCueRepository  # noqa: PLC0415
+        self.cue_repository = SqliteCueRepository()
+        self.graph_ws = GraphWorkspace(library_service=self.library_service,
+                                       cue_repository=self.cue_repository)
         self.collections_ws = CollectionsWorkspace(service=self.collection_service)
         from services.recommendation_service import RecommendationService  # noqa: PLC0415
         from ui.workspaces.discover_workspace import DiscoverWorkspace  # noqa: PLC0415
@@ -123,6 +126,7 @@ class MainWindow(QMainWindow):
         self.console_ws = ConsoleWorkspace(
             self.library_ws.get_all_track_dicts, self.mix_engine,
             AudioOutput(self.mix_engine, parent=self),
+            cue_repository=self.cue_repository, collection_service=self.collection_service,
         )
 
         # 4. Register Workspaces with the Shell
@@ -206,6 +210,9 @@ class MainWindow(QMainWindow):
         QApplication.instance().aboutToQuit.connect(self.track_actions.cancel_redownload)
         self.track_actions.crates_changed.connect(self.collections_ws.on_crate_changed)
         self.track_actions.find_similar_requested.connect(self._on_find_similar)
+        # El doble clic de esta lista carga en un deck: no debe además escucharse abajo.
+        self.track_actions.attach(self.console_ws.browser.table, double_click_plays=False)
+        self.graph_ws.console_requested.connect(self._on_set_to_console)
         self.track_actions.load_on_deck_requested.connect(self._on_load_on_deck)
         self.track_actions.try_transition_requested.connect(self._on_try_transition)
         self.discover_ws.mix_requested.connect(self._on_try_transition)
@@ -327,6 +334,10 @@ class MainWindow(QMainWindow):
         queued = self.analysis_coordinator.analyze_library(tracks, force=True)
         if queued == 0 and not self.analysis_coordinator.engine_error():
             QMessageBox.information(self, "WaveLoad", "No hay pistas para analizar.")
+
+    def _on_set_to_console(self, track_ids: list):
+        self._on_navigation_requested("console")
+        self.console_ws.load_set(track_ids)
 
     def _on_load_on_deck(self, deck: int, track: dict):
         self._on_navigation_requested("console")

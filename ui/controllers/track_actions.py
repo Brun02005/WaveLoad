@@ -75,7 +75,7 @@ class TrackActions(QObject):
         self._on_delete = {}
         self._parent = parent
 
-    def attach(self, table, extra_actions=None, on_delete=None) -> None:
+    def attach(self, table, extra_actions=None, on_delete=None, double_click_plays=True) -> None:
         """Conecta una ``WLTrackTable``: clic derecho, Supr y Shift+Supr.
 
         ``extra_actions(tracks)`` devuelve ``[(icono, texto, callback)]`` que van
@@ -92,7 +92,8 @@ class TrackActions(QObject):
             lambda tracks, shift, t=table: self._delete_from(t, tracks, shift)
         )
         # Doble clic sobre una pista: escucharla.
-        table.doubleClicked.connect(lambda index: self.play(index.data(Qt.UserRole) or {}))
+        if double_click_plays:
+            table.doubleClicked.connect(lambda index: self.play(index.data(Qt.UserRole) or {}))
 
     # --- menú ----------------------------------------------------------------
 

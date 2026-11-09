@@ -440,10 +440,13 @@ class GraphView(QGraphicsView):
 class GraphWorkspace(BaseWorkspace):
     track_selected = Signal(dict)
     toggle_panel_requested = Signal(bool)
+    # Los ids del set, en orden, para probar sus transiciones en la Consola
+    console_requested = Signal(list)
 
-    def __init__(self, library_service, parent=None):
+    def __init__(self, library_service, parent=None, cue_repository=None):
         super().__init__(parent)
         self.library_service = library_service
+        self.cue_repository = cue_repository
         from ui.mappers.track_mapper import TrackPresentationMapper
         self._mapper = TrackPresentationMapper
 
@@ -622,6 +625,12 @@ class GraphWorkspace(BaseWorkspace):
         self.btn_export.setToolTip("Exportar el set a M3U8 o rekordbox XML")
         self.btn_export.clicked.connect(self._on_export)
         set_head.addWidget(self.btn_export)
+        self.btn_to_console = WLPrimaryButton("Armar en la Consola", icon=Icons.CONSOLE, height=32)
+        self.btn_to_console.setToolTip(
+            "Lleva este set a la Consola para escuchar y acomodar sus transiciones, una por una"
+        )
+        self.btn_to_console.clicked.connect(self._on_to_console)
+        set_head.addWidget(self.btn_to_console)
         spv.addLayout(set_head)
         self.set_list = SetListWidget()
         self.set_list.setContextMenuPolicy(Qt.CustomContextMenu)
@@ -970,6 +979,12 @@ class GraphWorkspace(BaseWorkspace):
         if self._current_set is not None and len(self._selected_ids) >= 2:
             self._on_build_set()
 
+    def _on_to_console(self):
+        """En el orden que se ve, con lo que se haya movido a mano."""
+        ids = [self.set_list.item(i).data(_STEP_ID) for i in range(self.set_list.count())]
+        if len(ids) >= 2:
+            self.console_requested.emit(ids)
+
     def _on_export(self):
         from PySide6.QtWidgets import QMenu, QFileDialog, QMessageBox  # noqa: PLC0415
         if not self._current_set or not self._current_set.steps:
@@ -987,7 +1002,9 @@ class GraphWorkspace(BaseWorkspace):
             path, _ = QFileDialog.getSaveFileName(
                 self, "Exportar set", "WaveLoad set.m3u8", "Playlist M3U8 (*.m3u8)")
         else:
-            content = build_rekordbox_xml(steps, "WaveLoad Set")
+            cues = self.cue_repository.for_tracks([s.track.get("id") for s in steps]) \
+                if self.cue_repository else {}
+            content = build_rekordbox_xml(steps, "WaveLoad Set", cues)
             path, _ = QFileDialog.getSaveFileName(
                 self, "Exportar set", "WaveLoad set.xml", "rekordbox XML (*.xml)")
         if not path:

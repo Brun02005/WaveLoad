@@ -10,15 +10,18 @@ from typing import Callable, Optional
 from PySide6.QtCore import Qt, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QComboBox, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget,
+    QComboBox, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QSplitter, QVBoxLayout, QWidget,
 )
+
+from domain.cues import HOT_SLOTS
+from services.cue_service import TrackCues
 
 from services.mix_engine import CUT_BEATS, MODE_CUT, MODE_RAMP, MixEngine
 from services.transition_advisor import (
     advise, describe_phase, semitones_for, shifted_camelot,
 )
 from ui.components.buttons import WLGhostButton, WLIconButton, WLPrimaryButton, WLSecondaryButton
-from ui.components.library_picker import ElidedLabel, LibraryPicker
+from ui.components.library_picker import ElidedLabel
 from ui.components.tables import camelot_qcolors
 from ui.shell.player_bar import SeekSlider
 from ui.theme.colors import (
@@ -26,7 +29,8 @@ from ui.theme.colors import (
     TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
 )
 from ui.theme.icons import Icons
-from ui.widgets.deck_wave import OverviewWave, PhaseMeter, ZoomWave
+from ui.widgets.console_browser import ConsoleBrowser, TRACKS_MIME, decode_track_ids
+from ui.widgets.deck_wave import HOT_CUE_COLORS, OverviewWave, PhaseMeter, ZoomWave
 from ui.workspaces.base_workspace import BaseWorkspace
 from workers.deck_load_worker import DeckLoadWorker
 
@@ -38,11 +42,45 @@ NUDGE = 0.04
 ACTIVE_MS = 33
 IDLE_MS = 200
 BARS_OPTIONS = (4, 8, 16, 32)
+# Sin memorias marcadas, un tema que sale arranca a esta distancia de su final.
+EXIT_BEATS_BEFORE_END = 64
 _STATE_COLORS = {"ok": STATUS_VALID, "warn": PRIMARY_ORANGE, "clash": PRIMARY_RED, "idle": TEXT_MUTED}
 _TOGGLE_STYLE = (
     f"QPushButton:checked {{ background-color: {ACCENT_SOFT}; border-color: {ACCENT_LINE}; "
     f"color: {ACCENT}; }}"
 )
+
+
+def _time_text(seconds: float) -> str:
+    return f"{int(seconds) // 60}:{int(seconds) % 60:02d}"
+
+
+class _HotCuePad(QPushButton):
+    """Un botón de hot cue: vacío marca, lleno salta. Con clic derecho, borrar o mover."""
+
+    def __init__(self, slot: int):
+        super().__init__(str(slot + 1))
+        self.slot = slot
+        self.setFixedHeight(30)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.show_state(None)
+
+    def show_state(self, cue):
+        if cue is None:
+            self.setToolTip(f"Hot cue {self.slot + 1}: clic para marcar este punto")
+            self.setStyleSheet(
+                f"QPushButton {{ color: {TEXT_MUTED}; background: transparent; font-weight: 600;"
+                f" border: 1px solid {BORDER_SUBTLE}; border-radius: 6px; }}"
+                f"QPushButton:hover {{ color: {TEXT_PRIMARY}; }}"
+            )
+        else:
+            self.setToolTip(f"Hot cue {self.slot + 1}, en {_time_text(cue.position)}: clic para "
+                            "saltar, clic derecho para borrarlo o moverlo")
+            self.setStyleSheet(
+                f"QPushButton {{ color: #0B0C0E; background-color: {HOT_CUE_COLORS[self.slot]};"
+                " font-weight: 700; border: none; border-radius: 6px; }"
+            )
 
 
 def _toggle(text: str, tooltip: str) -> QPushButton:
@@ -54,8 +92,7 @@ def _toggle(text: str, tooltip: str) -> QPushButton:
 
 
 class DeckPanel(QFrame):
-    """Los controles de un deck."""
-    load_requested = Signal(dict)
+    """Los controles de un deck. Recibe los temas arrastrados desde la lista."""
 
     def __init__(self, index: int, console: "ConsoleWorkspace"):
         super().__init__()
@@ -64,11 +101,11 @@ class DeckPanel(QFrame):
         self.engine = console.engine
         self.deck = self.engine.decks[index]
         self.key: Optional[str] = None
+        self.cues = TrackCues()
         self._updating = False
         self.setObjectName("wl_consoleDeck")
-        self.setStyleSheet(
-            f"QFrame#wl_consoleDeck {{ border: 1px solid {BORDER_SUBTLE}; border-radius: 10px; }}"
-        )
+        self._paint_border(False)
+        self.setAcceptDrops(True)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 10, 12, 12)
         layout.setSpacing(8)
@@ -87,7 +124,7 @@ class DeckPanel(QFrame):
         names.setSpacing(0)
         self.title = ElidedLabel("Sin tema")
         self.title.setStyleSheet(f"color: {TEXT_PRIMARY}; font-size: 14px; font-weight: 600;")
-        self.subtitle = ElidedLabel("Elegí una canción abajo")
+        self.subtitle = ElidedLabel("Arrastrá una canción desde la lista")
         self.subtitle.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 12px;")
         names.addWidget(self.title)
         names.addWidget(self.subtitle)
@@ -98,10 +135,6 @@ class DeckPanel(QFrame):
         self.chip.setVisible(False)
         head.addWidget(self.chip)
         layout.addLayout(head)
-
-        self.picker = LibraryPicker(f"Cargar una canción en el deck {DECK_NAMES[index]}")
-        self.picker.picked.connect(self.load_requested.emit)
-        layout.addWidget(self.picker)
 
         self.overview = OverviewWave(DECK_COLORS[index])
         self.overview.seek_requested.connect(self._on_seek)
@@ -168,6 +201,40 @@ class DeckPanel(QFrame):
         toggles.addWidget(self.btn_keylock, 1)
         layout.addLayout(toggles)
 
+        pads = QHBoxLayout()
+        pads.setSpacing(4)
+        self.pads = []
+        for slot in range(HOT_SLOTS):
+            pad = _HotCuePad(slot)
+            pad.clicked.connect(lambda _=False, s=slot: self._on_pad(s))
+            pad.customContextMenuRequested.connect(lambda _pos, s=slot: self._on_pad_menu(s))
+            pads.addWidget(pad, 1)
+            self.pads.append(pad)
+        layout.addLayout(pads)
+
+        memories = QHBoxLayout()
+        memories.setSpacing(6)
+        self.btn_memory = WLSecondaryButton("Guardar memoria")
+        self.btn_memory.setToolTip("Marca este punto para volver. La primera memoria es donde "
+                                   "entra el tema; la última, donde empieza a salir.")
+        self.btn_memory.clicked.connect(self._on_add_memory)
+        memories.addWidget(self.btn_memory, 1)
+        self.btn_memory_previous = WLSecondaryButton("Anterior")
+        self.btn_memory_previous.setToolTip("Ir a la memoria anterior")
+        self.btn_memory_previous.clicked.connect(lambda: self._go_to_memory(-1))
+        memories.addWidget(self.btn_memory_previous)
+        self.btn_memory_next = WLSecondaryButton("Siguiente")
+        self.btn_memory_next.setToolTip("Ir a la memoria siguiente")
+        self.btn_memory_next.clicked.connect(lambda: self._go_to_memory(1))
+        memories.addWidget(self.btn_memory_next)
+        self.btn_memory_list = WLSecondaryButton("Lista (0)")
+        self.btn_memory_list.setToolTip("Ver o borrar las memorias de este tema")
+        self.memory_menu = QMenu(self.btn_memory_list)
+        self.memory_menu.aboutToShow.connect(self._fill_memory_menu)
+        self.btn_memory_list.setMenu(self.memory_menu)
+        memories.addWidget(self.btn_memory_list)
+        layout.addLayout(memories)
+
         self.warning = QLabel("")
         self.warning.setObjectName("wl_caption")
         self.warning.setWordWrap(True)
@@ -180,8 +247,107 @@ class DeckPanel(QFrame):
 
     def _set_controls_enabled(self, enabled: bool):
         for control in (self.btn_play, self.btn_cue, self.btn_slow, self.btn_fast, self.btn_bass,
-                        self.btn_keylock, self.tempo_slider, self.btn_native):
+                        self.btn_keylock, self.tempo_slider, self.btn_native, self.btn_memory,
+                        self.btn_memory_previous, self.btn_memory_next, self.btn_memory_list,
+                        *self.pads):
             control.setEnabled(enabled)
+
+    def _paint_border(self, highlighted: bool):
+        color = DECK_COLORS[self.index] if highlighted else BORDER_SUBTLE
+        self.setStyleSheet(
+            f"QFrame#wl_consoleDeck {{ border: 1px solid {color}; border-radius: 10px; }}"
+        )
+
+    # --- arrastrar ------------------------------------------------------------------
+
+    def dragEnterEvent(self, event):
+        if event.mimeData().hasFormat(TRACKS_MIME):
+            self._paint_border(True)
+            event.acceptProposedAction()
+
+    def dragLeaveEvent(self, event):
+        self._paint_border(False)
+
+    def dropEvent(self, event):
+        self._paint_border(False)
+        ids = decode_track_ids(event.mimeData())
+        if ids:
+            event.acceptProposedAction()
+            self.console.load_dropped(self.index, ids)
+
+    # --- cues -----------------------------------------------------------------------
+
+    def set_cues(self, cues: TrackCues):
+        self.cues = cues
+        self._refresh_cues()
+
+    def _refresh_cues(self):
+        for pad in self.pads:
+            pad.show_state(self.cues.hot(pad.slot))
+        self.btn_memory_list.setText(f"Lista ({len(self.cues.memories())})")
+        everything = self.cues.all()
+        self.overview.set_cues(everything)
+        self.console.waves[self.index].set_cues(everything)
+
+    def _here(self) -> float:
+        """Dónde marcar: sobre el golpe más cercano, salvo que el tema no tenga pulso claro."""
+        seconds = self.deck.seconds()
+        grid = self.deck.grid
+        return grid.snap(seconds) if grid and grid.is_reliable else seconds
+
+    def _on_pad(self, slot: int):
+        if not self.deck.loaded:
+            return
+        cue = self.cues.hot(slot)
+        if cue is None:
+            self.cues.set_hot(slot, self._here())
+            self._refresh_cues()
+        else:
+            self.console.jump_to(self.index, cue.position)
+
+    def _on_pad_menu(self, slot: int):
+        if self.cues.hot(slot) is None:
+            return
+        menu = QMenu(self)
+        menu.addAction("Mover a este punto", lambda: self._move_pad(slot))
+        menu.addAction("Borrar", lambda: self._clear_pad(slot))
+        menu.exec(self.pads[slot].mapToGlobal(self.pads[slot].rect().bottomLeft()))
+
+    def _move_pad(self, slot: int):
+        self.cues.set_hot(slot, self._here())
+        self._refresh_cues()
+
+    def _clear_pad(self, slot: int):
+        self.cues.clear_hot(slot)
+        self._refresh_cues()
+
+    def _on_add_memory(self):
+        if self.deck.loaded and self.cues.add_memory(self._here()):
+            self._refresh_cues()
+
+    def _go_to_memory(self, direction: int):
+        seconds = self.deck.seconds()
+        cue = self.cues.next_memory(seconds) if direction > 0 else self.cues.previous_memory(seconds)
+        if cue is not None:
+            self.console.jump_to(self.index, cue.position)
+
+    def _fill_memory_menu(self):
+        menu = self.memory_menu
+        menu.clear()
+        memories = self.cues.memories()
+        if not memories:
+            menu.addAction("Todavía no hay memorias").setEnabled(False)
+            return
+        for cue in memories:
+            menu.addAction(f"Ir a {_time_text(cue.position)}",
+                           lambda c=cue: self.console.jump_to(self.index, c.position))
+        erase = menu.addMenu("Borrar")
+        for cue in memories:
+            erase.addAction(_time_text(cue.position), lambda c=cue: self._remove_memory(c))
+
+    def _remove_memory(self, cue):
+        self.cues.remove_memory(cue)
+        self._refresh_cues()
 
     def show_loading(self, row: dict):
         self.title.set_full_text(row.get("title") or "")
@@ -208,10 +374,14 @@ class DeckPanel(QFrame):
         self.btn_bass.setChecked(True)
         self.btn_keylock.setChecked(self.deck.keylock)
         self._set_controls_enabled(True)
+        avisos = []
         if not loaded.grid.is_reliable:
-            self.warning.setText("Este tema no tiene un pulso claro: la fase que marque el "
-                                 "medidor es orientativa, confiá en tu oído.")
-        self.warning.setVisible(not loaded.grid.is_reliable)
+            avisos.append("Este tema no tiene un pulso claro: la fase que marque el medidor es "
+                          "orientativa, confiá en tu oído.")
+        if not row.get("id"):
+            avisos.append("Todavía no está en tu librería: sus cues no se guardan.")
+        self.warning.setText(" ".join(avisos))
+        self.warning.setVisible(bool(avisos))
 
     def _paint_chip(self, key: Optional[str]):
         self.chip.setVisible(bool(key))
@@ -283,12 +453,20 @@ class ConsoleWorkspace(BaseWorkspace):
     playback_started = Signal()
 
     def __init__(self, library_rows: Callable[[], list], engine: Optional[MixEngine] = None,
-                 output=None, parent=None):
+                 output=None, parent=None, cue_repository=None, collection_service=None):
         super().__init__(parent)
         self.library_rows = library_rows
         self.engine = engine or MixEngine()
         self.output = output
+        self.cue_repository = cue_repository
+        self.collection_service = collection_service
         self.loaded = [None, None]
+        self._requested = [None, None]    # lo último pedido, aunque siga cargando
+        self._placement = ["in", "in"]    # dónde ubicarlo al terminar de cargar
+        self._preferred_outgoing = 0      # de cuál salir si no suena ninguno
+        self._advice_outgoing = None
+        self.set_rows: list = []
+        self.set_index = 0
         self._tokens = [0, 0]
         self._workers = set()
         self._armed_mode = None
@@ -314,25 +492,46 @@ class ConsoleWorkspace(BaseWorkspace):
         layout.setContentsMargins(24, 14, 24, 14)
         layout.setSpacing(10)
 
-        self.wave_a = ZoomWave(DECK_COLORS[0])
-        self.wave_b = ZoomWave(DECK_COLORS[1])
-        waves = QVBoxLayout()
+        self.wave_a = ZoomWave(DECK_COLORS[0], name=DECK_NAMES[0])
+        self.wave_b = ZoomWave(DECK_COLORS[1], name=DECK_NAMES[1])
+        self.waves = (self.wave_a, self.wave_b)
+        self.wave_a.tracks_dropped.connect(lambda ids: self.load_dropped(0, ids))
+        self.wave_b.tracks_dropped.connect(lambda ids: self.load_dropped(1, ids))
+        waves_box = QWidget()
+        waves = QVBoxLayout(waves_box)
+        waves.setContentsMargins(0, 0, 0, 4)
         waves.setSpacing(2)
         waves.addWidget(self.wave_a)
         waves.addWidget(self.wave_b)
-        layout.addLayout(waves, 1)
 
-        row = QHBoxLayout()
+        decks_box = QWidget()
+        row = QHBoxLayout(decks_box)
+        row.setContentsMargins(0, 4, 0, 4)
         row.setSpacing(12)
         self.panel_a = DeckPanel(0, self)
         self.panel_b = DeckPanel(1, self)
         self.panels = (self.panel_a, self.panel_b)
-        self.panel_a.load_requested.connect(lambda r: self.load_track(0, r))
-        self.panel_b.load_requested.connect(lambda r: self.load_track(1, r))
         row.addWidget(self.panel_a, 3)
         row.addWidget(self._build_mixer(), 2)
         row.addWidget(self.panel_b, 3)
-        layout.addLayout(row, 0)
+
+        self.browser = ConsoleBrowser(self.library_rows, self.collection_service)
+        self.browser.track_activated.connect(self.load_on_free_deck)
+        self.browser.transition_requested.connect(self.go_to_transition)
+        self.browser.btn_previous.clicked.connect(lambda: self.go_to_transition(self.set_index - 1))
+        self.browser.btn_next.clicked.connect(lambda: self.go_to_transition(self.set_index + 1))
+
+        # Se puede correr el borde: más lista para elegir, más onda para mezclar.
+        splitter = QSplitter(Qt.Vertical)
+        splitter.setChildrenCollapsible(False)
+        splitter.setHandleWidth(4)
+        splitter.addWidget(waves_box)
+        splitter.addWidget(decks_box)
+        splitter.addWidget(self.browser)
+        splitter.setStretchFactor(0, 2)
+        splitter.setStretchFactor(1, 0)
+        splitter.setStretchFactor(2, 3)
+        layout.addWidget(splitter, 1)
 
     def _build_mixer(self) -> QWidget:
         box = QWidget()
@@ -350,7 +549,6 @@ class ConsoleWorkspace(BaseWorkspace):
 
         self.btn_sync = _toggle("Sincronizar", "Lleva un deck al tempo del otro y alinea los golpes")
         self.btn_sync.clicked.connect(self._on_sync)
-        v.addWidget(self.btn_sync)
 
         fader = QHBoxLayout()
         fader.addWidget(QLabel("A"))
@@ -382,11 +580,12 @@ class ConsoleWorkspace(BaseWorkspace):
         v.addWidget(self.btn_mix)
         replay = QHBoxLayout()
         replay.setSpacing(6)
+        replay.addWidget(self.btn_sync, 1)
         self.btn_replay = WLSecondaryButton("Repetir")
         self.btn_replay.setToolTip("Vuelve 8 beats antes de que entre el otro tema, para probar otra vez")
         self.btn_replay.clicked.connect(self._on_replay)
         self.btn_replay.setEnabled(False)
-        replay.addWidget(self.btn_replay)
+        replay.addWidget(self.btn_replay, 1)
         self.btn_cancel = WLGhostButton("Cancelar")
         self.btn_cancel.clicked.connect(self.engine.cancel_transition)
         self.btn_cancel.setVisible(False)
@@ -409,8 +608,7 @@ class ConsoleWorkspace(BaseWorkspace):
 
     def activate(self):
         self._active = True
-        for panel in self.panels:
-            panel.picker.refresh(self.library_rows())
+        self.browser.refresh()
         self._timer.start()
 
     def deactivate(self):
@@ -435,7 +633,73 @@ class ConsoleWorkspace(BaseWorkspace):
 
     # --- cargar ---------------------------------------------------------------------
 
+    def load_dropped(self, index: int, ids: list):
+        """Lo que se soltó en un deck. Si eran dos, el segundo va al otro."""
+        rows = self._rows_by_id(ids)
+        for offset, row in enumerate(rows[:2]):
+            target = index if offset == 0 else 1 - index
+            self._placement[target] = "in"
+            self.load_track(target, row)
+
+    def load_on_free_deck(self, row: dict):
+        """El primero vacío; si no, el que no está sonando."""
+        decks = self.engine.decks
+        free = next((i for i in (0, 1) if self._requested[i] is None and not decks[i].loaded), None)
+        if free is None:
+            free = next((i for i in (0, 1) if not decks[i].playing), 1)
+        self._placement[free] = "in"
+        self.load_track(free, row)
+
+    def _rows_by_id(self, ids: list) -> list:
+        by_id = {str(r.get("id")): r for r in self.library_rows()}
+        return [by_id[str(i)] for i in ids if str(i) in by_id]
+
+    # --- recorrer un set ------------------------------------------------------------
+
+    def load_set(self, ids: list):
+        """El set que vino del grafo, listo para probar transición por transición."""
+        rows = self._rows_by_id(ids)
+        self.set_rows = rows
+        self.browser.show_set(rows)
+        if len(rows) >= 2:
+            self.go_to_transition(0)
+
+    def _deck_holding(self, row: dict) -> Optional[int]:
+        for index in (0, 1):
+            requested = self._requested[index]
+            if requested and requested.get("id") == row.get("id"):
+                return index
+        return None
+
+    def go_to_transition(self, index: int):
+        """Del tema ``index`` al siguiente. El que sale, si ya está en un deck (porque
+        recién terminó de entrar), se queda ahí sonando."""
+        rows = self.set_rows
+        if len(rows) < 2:
+            return
+        index = max(0, min(index, len(rows) - 2))
+        self.set_index = index
+        out_row, in_row = rows[index], rows[index + 1]
+        outgoing = self._deck_holding(out_row)
+        if outgoing is None:
+            outgoing = 0
+            self._placement[outgoing] = "out"
+            self.load_track(outgoing, out_row)
+        incoming = 1 - outgoing
+        if self._deck_holding(in_row) != incoming:
+            self._placement[incoming] = "in"
+            self.load_track(incoming, in_row)
+        self._preferred_outgoing = outgoing
+        self.browser.show_transition(index, len(rows) - 1, out_row.get("title", ""),
+                                     in_row.get("title", ""))
+        self._refresh_advice()
+
+    def jump_to(self, index: int, seconds: float):
+        self.engine.jump(index, seconds)
+        self.refresh_waves()
+
     def load_track(self, index: int, row: dict):
+        self._requested[index] = row
         self._tokens[index] += 1
         with self.engine.lock:
             self.engine.cancel_transition()
@@ -459,10 +723,25 @@ class ConsoleWorkspace(BaseWorkspace):
         self.loaded[index] = loaded
         panel = self.panels[index]
         panel.show_loaded(loaded)
-        (self.wave_a, self.wave_b)[index].set_track(self.engine.decks[index], loaded.waveform)
-        panel.picker.set_current(loaded.row)
+        self.waves[index].set_track(self.engine.decks[index], loaded.waveform)
+        panel.set_cues(TrackCues(loaded.row.get("id"), self.cue_repository))
+        self._place_on_load(index)
         self._refresh_advice()
         self.refresh_waves()
+
+    def _place_on_load(self, index: int):
+        """Deja el tema donde tiene sentido: el que entra, en su primera memoria; el que
+        sale, en la última o cerca del final, para no escuchar el tema entero."""
+        deck, cues = self.engine.decks[index], self.panels[index].cues
+        if self._placement[index] == "out":
+            seconds = cues.exit_point()
+            if seconds is None and deck.grid:
+                end = deck.length / deck.sample_rate
+                seconds = deck.grid.snap(max(end - EXIT_BEATS_BEFORE_END * deck.grid.period, 0.0))
+        else:
+            seconds = cues.entry_point()
+        if seconds is not None:
+            self.engine.jump(index, seconds)
 
     def _on_load_failed(self, index: int, token: int, reason: str):
         if token == self._tokens[index]:
@@ -474,9 +753,11 @@ class ConsoleWorkspace(BaseWorkspace):
         self.phase_text.setStyleSheet(f"color: {PRIMARY_RED}; font-size: 13px; font-weight: 600;")
 
     def _refresh_advice(self):
-        a, b = self.loaded
-        if not a or not b:
+        if not all(self.loaded):
             return
+        outgoing = self._outgoing()
+        self._advice_outgoing = outgoing
+        a, b = self.loaded[outgoing], self.loaded[1 - outgoing]
         self.current_advice = advise(a.grid.bpm, b.grid.bpm, a.key, b.key)
         advice = self.current_advice
         self.advice.setText(f"{advice.tempo_text}\n{advice.key_text}\n{advice.technique}")
@@ -528,7 +809,9 @@ class ConsoleWorkspace(BaseWorkspace):
         a, b = self.engine.decks
         if a.playing and b.playing:
             return 0 if self.engine.crossfader < 0.5 else 1
-        return 1 if b.playing else 0
+        if a.playing or b.playing:
+            return 1 if b.playing else 0
+        return self._preferred_outgoing
 
     def _on_mix(self):
         engine = self.engine
@@ -602,3 +885,6 @@ class ConsoleWorkspace(BaseWorkspace):
         else:
             outgoing = self._outgoing()
             self.btn_mix.setText(f"Mezclar {DECK_NAMES[outgoing]} a {DECK_NAMES[1 - outgoing]}")
+            # Si cambió de qué deck se sale, el consejo se da en ese sentido.
+            if outgoing != self._advice_outgoing:
+                self._refresh_advice()

@@ -33,3 +33,27 @@ def test_shortest_path_endpoints():
     nodes = list(G.nodes())
     p = gs.shortest_path(G, nodes[0], nodes[1])
     assert p is None or (p[0] == nodes[0] and p[-1] == nodes[1])
+
+
+def test_the_set_goes_to_the_console_in_the_order_it_is_shown():
+    import os
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from types import SimpleNamespace
+    from PySide6.QtWidgets import QApplication, QListWidgetItem
+    from ui.workspaces.graph_workspace import GraphWorkspace, _STEP_ID
+    QApplication.instance() or QApplication([])
+    pantalla = GraphWorkspace(library_service=SimpleNamespace(get_all_tracks=lambda: []))
+    pedidos = []
+    pantalla.console_requested.connect(pedidos.append)
+
+    def agregar(track_id):
+        item = QListWidgetItem()
+        item.setData(_STEP_ID, track_id)
+        pantalla.set_list.addItem(item)
+
+    agregar("b")
+    pantalla._on_to_console()
+    assert pedidos == []  # con uno solo no hay transición
+    agregar("a")
+    pantalla._on_to_console()
+    assert pedidos == [["b", "a"]]

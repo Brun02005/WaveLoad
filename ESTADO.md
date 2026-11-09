@@ -878,3 +878,36 @@ de entrada. Una sola salida de audio: no hay preescucha por auriculares. Cada de
 150 MB por 7 minutos de tema. Algunos BPM guardados están corridos (161,2 contra 160 reales).
 **Siguiente:** ajustar con lo que diga el oído, llevar el BPM preciso de la grilla a la librería,
 detectar el primer tiempo del compás.
+
+### 2026-11-09 — unidad 22: arrastrar a los decks, set del grafo en la Consola, hot cues y memorias
+
+**Hecho:**
+- `ui/widgets/console_browser.py`: lista dentro de la Consola con la librería, colecciones,
+  crates o el set del grafo, y filtro. Se arrastra a un deck o a su onda; si se sueltan dos, el
+  segundo va al otro deck. Doble clic carga en el deck libre y nunca pisa lo que está sonando.
+  Reemplaza a los buscadores de cada deck (`LibraryPicker` queda para Descubrir).
+- Grafo: botón "Armar en la Consola" en el panel del set, en el orden que se ve. La Consola
+  recorre las transiciones con Anterior y Siguiente: el tema que quedó sonando sigue, y el
+  próximo se carga en el otro deck. El que sale arranca en su última memoria o 64 beats antes del
+  final. El consejo y el botón Mezclar siguen el sentido real (B a A, si corresponde).
+- Cues: `domain/cues.py`, `storage/cue_repository.py` (tabla `track_cues`, migración idempotente,
+  se borran con la pista), `services/cue_service.py`. Ocho hot cues y memorias sin límite, sobre el
+  golpe más cercano. Hot cue vacío marca, lleno salta; clic derecho mueve o borra. La primera
+  memoria es donde entra el tema. Se ven en las dos ondas.
+- Con los decks en sync, saltar a un cue cae en la misma parte del beat: no rompe la fase.
+- Exportar a rekordbox XML ahora lleva los cues (`POSITION_MARK`, `Num` -1 en las memorias).
+
+**Decidido:** un tema en línea sólo guarda sus cues mientras está cargado, porque todavía no tiene
+una pista en la librería; el deck lo avisa. El botón del grafo no se llama "Armar set" para no
+confundirse con el que ya ordena el mapa.
+
+**Verificado:** 50 tests nuevos; 939 en verde. Recorrido real sobre una copia
+(volumen 0): mapa, Armar set, Consola, cues guardados en la base, mezcla en fase sin cortes,
+Siguiente sin cortar lo que suena. Arrastre probado con eventos de Qt: arranca con el tema correcto
+y el deck y la onda lo reciben.
+
+**Dato:** falta probar con el mouse real, porque el arrastre del sistema no se puede simular. El
+XML no se importó todavía en rekordbox. "Volver a descargar" reemplaza el archivo y los cues
+pueden quedar corridos si el audio nuevo arranca distinto. El set del grafo no se guarda entre
+sesiones.
+**Siguiente:** lo que surja al usar la Consola a oído.

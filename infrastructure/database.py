@@ -135,6 +135,7 @@ class DatabaseManager:
                 self._migrate_deduplicate_and_unique_constraint(conn)
                 self._migrate_collections_schema(conn)
                 self._migrate_spectral_cutoff(conn)
+                self._migrate_track_cues(conn)
                 conn.commit()
                 logger.info("Database migrations completed successfully.")
         except Exception as e:
@@ -211,6 +212,25 @@ class DatabaseManager:
         if "spectral_cutoff_hz" not in existing:
             conn.execute("ALTER TABLE track_analysis ADD COLUMN spectral_cutoff_hz REAL")
             logger.info("Migration: Added column 'spectral_cutoff_hz' to track_analysis.")
+
+    def _migrate_track_cues(self, conn: sqlite3.Connection):
+        """Migration: hot cues y memorias. Sólo agrega una tabla; borrar un track se
+        lleva sus cues. ``slot`` es NULL en las memorias, y SQLite no toma dos NULL como
+        repetidos: entran todas las que hagan falta."""
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS track_cues (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                track_id TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                slot INTEGER,
+                position REAL NOT NULL,
+                created_at TEXT NOT NULL,
+                UNIQUE (track_id, kind, slot),
+                FOREIGN KEY (track_id) REFERENCES tracks (id) ON DELETE CASCADE
+            )
+            """
+        )
 
     def _migrate_collections_schema(self, conn: sqlite3.Connection):
         """Migration: create the Collections engine schema (tags + queries).

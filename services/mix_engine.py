@@ -299,6 +299,21 @@ class MixEngine:
             shift = ((leader_beat - other_beat + 0.5) % 1.0) - 0.5
             other.seek(other.position + shift / other.fold * other.grid.period * self.sample_rate)
 
+    def jump(self, index: int, seconds: float):
+        """Ir a un punto marcado. Parado, ahí va a entrar. Sonando en sync con el otro,
+        cae en la misma parte del beat en la que estaba: si no, se rompería la fase."""
+        with self.lock:
+            deck, other = self.decks[index], self.decks[1 - index]
+            frames = seconds * self.sample_rate
+            if not deck.playing:
+                deck.cue = frames
+            elif self.synced and other.playing and deck.grid and other.grid:
+                current = deck.grid.beat_at(deck.seconds())
+                target = deck.grid.beat_at(seconds)
+                offset = ((current - target) * deck.fold % 1.0) / deck.fold
+                frames = deck.grid.time_of(target + offset) * self.sample_rate
+            deck.seek(frames)
+
     def set_keylock(self, index: int, enabled: bool):
         with self.lock:
             deck = self.decks[index]

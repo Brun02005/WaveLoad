@@ -11,7 +11,7 @@ fase, sus marcas quedan una arriba de la otra sin importar el tempo de cada uno.
 from typing import Optional
 
 import numpy as np
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QPointF, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPen
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
@@ -20,8 +20,12 @@ from ui.theme.colors import (
     TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
 )
 
+from domain.cues import HOT, MEMORY
+
 PIXELS_PER_BEAT = 96
 _COLOR_FULL = (92, 98, 106)
+HOT_CUE_COLORS = ("#E8A13A", "#F2545B", "#5B8DEF", "#3FB97A", "#C678DD", "#E5C07B", "#56B6C2", "#E06C9F")
+MEMORY_COLOR = "#ECEDEF"
 
 
 def _rgb(hex_color: str):
@@ -43,20 +47,72 @@ def _wave_image(full: np.ndarray, lows: np.ndarray, width: int, height: int, low
     return image.copy()
 
 
+def _cue_color(cue) -> str:
+    return HOT_CUE_COLORS[cue.slot] if cue.kind == HOT else MEMORY_COLOR
+
+
+def _paint_flag(painter: QPainter, x: float, cue):
+    """Una marca arriba de la línea: el número del hot cue, o un triángulo si es memoria."""
+    color = QColor(_cue_color(cue))
+    painter.setPen(Qt.NoPen)
+    painter.setBrush(color)
+    if cue.kind == MEMORY:
+        painter.drawPolygon([QPointF(x - 4, 0), QPointF(x + 4, 0), QPointF(x, 6)])
+        return
+    box = QRectF(x, 0, 13, 13)
+    painter.drawRect(box)
+    painter.setPen(QColor("#0B0C0E"))
+    font = painter.font()
+    font.setPixelSize(10)
+    font.setBold(True)
+    painter.setFont(font)
+    painter.drawText(box, Qt.AlignCenter, str(cue.slot + 1))
+
+
 class ZoomWave(QWidget):
-    """La onda alrededor de lo que está sonando."""
-    def __init__(self, color: str = ACCENT, parent=None):
+    """La onda alrededor de lo que está sonando. También recibe temas arrastrados."""
+    tracks_dropped = Signal(list)
+
+    def __init__(self, color: str = ACCENT, parent=None, name: str = ""):
         super().__init__(parent)
         self.deck = None
         self.waveform = None
+        self.cues: list = []
+        self.name = name
+        self._color = color
         self._low_color = _rgb(color)
-        self.setMinimumHeight(64)
+        self._drop_hover = False
+        self.setMinimumHeight(56)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.setAcceptDrops(True)
 
     def set_track(self, deck, waveform):
         self.deck = deck
         self.waveform = waveform
         self.update()
+
+    def set_cues(self, cues: list):
+        self.cues = cues
+        self.update()
+
+    def dragEnterEvent(self, event):
+        if event.mimeData().hasFormat(_tracks_mime()):
+            self._drop_hover = True
+            self.update()
+            event.acceptProposedAction()
+
+    def dragLeaveEvent(self, event):
+        self._drop_hover = False
+        self.update()
+
+    def dropEvent(self, event):
+        from ui.widgets.console_browser import decode_track_ids  # noqa: PLC0415
+        self._drop_hover = False
+        self.update()
+        ids = decode_track_ids(event.mimeData())
+        if ids:
+            event.acceptProposedAction()
+            self.tracks_dropped.emit(ids)
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -81,8 +137,27 @@ class ZoomWave(QWidget):
                 strong = beat % 4 == 0
                 painter.setPen(QPen(QColor(TEXT_SECONDARY if strong else BORDER_DEFAULT), 1))
                 painter.drawLine(QPointF(x, 0), QPointF(x, height if strong else height * 0.25))
+            for cue in self.cues:
+                x = center_x + (grid.beat_at(cue.position) - now) * spread
+                if -14 <= x <= width:
+                    painter.setPen(QPen(QColor(_cue_color(cue)), 1))
+                    painter.drawLine(QPointF(x, 0), QPointF(x, height))
+                    _paint_flag(painter, x, cue)
+        else:
+            painter.setPen(QColor(TEXT_MUTED))
+            painter.drawText(QRect(0, 0, center_x - 12, height), Qt.AlignRight | Qt.AlignVCenter,
+                             f"Arrastrá un tema al deck {self.name}")
         painter.setPen(QPen(QColor(TEXT_PRIMARY), 2))
         painter.drawLine(center_x, 0, center_x, height)
+        if self._drop_hover:
+            painter.setPen(QPen(QColor(self._color), 2))
+            painter.setBrush(Qt.NoBrush)
+            painter.drawRect(self.rect().adjusted(1, 1, -1, -1))
+
+
+def _tracks_mime() -> str:
+    from ui.widgets.console_browser import TRACKS_MIME  # noqa: PLC0415
+    return TRACKS_MIME
 
 
 class OverviewWave(QWidget):
@@ -94,6 +169,7 @@ class OverviewWave(QWidget):
         self.deck = None
         self._waveform = None
         self._cached = None
+        self.cues: list = []
         self._low_color = _rgb(color)
         self.setFixedHeight(44)
         self.setCursor(Qt.PointingHandCursor)
@@ -103,6 +179,10 @@ class OverviewWave(QWidget):
         self.deck = deck
         self._waveform = waveform
         self._cached = None
+        self.update()
+
+    def set_cues(self, cues: list):
+        self.cues = cues
         self.update()
 
     def resizeEvent(self, event):
@@ -134,6 +214,12 @@ class OverviewWave(QWidget):
         painter.setPen(QPen(QColor(PRIMARY_ORANGE), 1))
         cue_x = self.deck.cue / length * self.width()
         painter.drawLine(QPointF(cue_x, 0), QPointF(cue_x, self.height()))
+        rate = self.deck.sample_rate
+        for cue in self.cues:
+            x_cue = cue.position * rate / length * self.width()
+            painter.setPen(QPen(QColor(_cue_color(cue)), 1))
+            painter.drawLine(QPointF(x_cue, 0), QPointF(x_cue, self.height()))
+            _paint_flag(painter, x_cue, cue)
         painter.setPen(QPen(QColor(TEXT_PRIMARY), 2))
         x = self.deck.position / length * self.width()
         painter.drawLine(QPointF(x, 0), QPointF(x, self.height()))

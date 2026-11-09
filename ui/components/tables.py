@@ -147,6 +147,11 @@ class LibraryTableModel(QAbstractTableModel):
             return 0
         return len(self._tracks)
 
+    def flags(self, index: QModelIndex):
+        flags = super().flags(index)
+        # Sólo arrastra la tabla que lo pide (setDragEnabled); ésta es la Consola.
+        return flags | Qt.ItemIsDragEnabled if index.isValid() else flags
+
     def columnCount(self, parent=QModelIndex()) -> int:
         return len(HEADERS)
 
