@@ -20,7 +20,7 @@ from PySide6.QtCore import Qt, QTimer, Signal
 from core.config import MAX_LINKS_PER_BATCH
 from core.download_manager import DownloadManager
 from core.utils import (
-    build_final_mp3_path, deduplicate_urls, friendly_error_message, is_probable_url,
+    build_final_audio_path, deduplicate_urls, friendly_error_message, is_probable_url,
 )
 from ui.theme.colors import PRIMARY_RED
 
@@ -48,6 +48,9 @@ class DownloadsWorkspace(BaseWorkspace):
     The main downloads workspace module.
     Handles URL input, background validation, active downloads progress, and summary.
     """
+    # La cola quedó vacía: terminó, se canceló o falló.
+    batch_settled = Signal()
+
     def __init__(self, controller: DownloadManager, validator: BackgroundValidator, settings_service: any, audio_player_service: any = None, parent=None):
         super().__init__(parent)
         self.controller = controller
@@ -60,10 +63,17 @@ class DownloadsWorkspace(BaseWorkspace):
         self.active_validations = set()
         self.download_cards: Dict[int, DownloadCard] = {}
         self.current_download_urls: List[str] = []
+        # Lo pedido desde otra pantalla mientras hay una tanda en curso.
+        self._pending_pairs: list = []
+        # Si la tanda salió de lo pegado en el cuadro de enlaces.
+        self._input_consumed = True
 
         self.start_time = 0.0
         self.successful_downloads = 0
         self.failed_downloads = 0
+        self.skipped_downloads = 0
+        self.failed_items: list = []   # (título, motivo, enlace)
+        self._preview_failures: list = []
 
         # Debounce timer for URL parsing
         self.input_timer = QTimer(self)
@@ -393,7 +403,7 @@ class DownloadsWorkspace(BaseWorkspace):
         if not title:
             return False
         output_dir = self.settings_service.get_output_dir()
-        final_path = build_final_mp3_path(output_dir, title)
+        final_path = build_final_audio_path(output_dir, title, self.settings_service.get_audio_format())
         return final_path.exists()
 
     def _on_validation_started(self, url: str):
@@ -541,14 +551,30 @@ class DownloadsWorkspace(BaseWorkspace):
                 f"Se descargarán las primeras {MAX_LINKS_PER_BATCH} canciones."
             )
 
+        self._input_consumed = True
+        self._begin_batch(pairs)
+
+    def enqueue(self, pairs: list):
+        """Suma temas desde otra pantalla, sin pasar por el cuadro de enlaces. Si ya
+        hay una tanda en curso, salen apenas termine."""
+        if self.stack.currentIndex() == 1:
+            self._pending_pairs.extend(pairs)
+            self._append_log(f"En espera: {len(pairs)} más, al terminar esta tanda")
+            return
+        self._input_consumed = False
+        self._preview_failures = []
+        self._begin_batch(pairs)
+
+    def _begin_batch(self, pairs: list, keep_counts: bool = False):
         valid_urls = [u for u, _ in pairs]
         title_hints = {u: t for u, t in pairs if t}
         self.current_download_urls = valid_urls
-        self.successful_downloads = 0
-        self.failed_downloads = 0
-        self.skipped_downloads = 0
-        self.failed_items = []   # (título, motivo, enlace)
-        self.start_time = time.time()
+        if not keep_counts:
+            self.successful_downloads = 0
+            self.failed_downloads = 0
+            self.skipped_downloads = 0
+            self.failed_items = []   # (título, motivo, enlace)
+            self.start_time = time.time()
 
         # Clear old cards
         for i in reversed(range(self.downloads_list_layout.count())):
@@ -602,13 +628,17 @@ class DownloadsWorkspace(BaseWorkspace):
         out_dir = self.settings_service.get_output_dir()
         use_cookies = self.settings_service.get_use_cookies()
         quality = self.settings_service.get_audio_quality()
+        audio_format = self.settings_service.get_audio_format()
 
         # We don't disable nav buttons directly here anymore, we emit a signal or
         # let the AppShell handle it if needed. For now, we trust the user.
 
-        self.controller.start(self.current_download_urls, out_dir, use_cookies, quality)
+        self.controller.start(self.current_download_urls, out_dir, use_cookies, quality,
+                              audio_format=audio_format)
 
     def _cancel_download(self):
+        self._pending_pairs = []
+        self.batch_settled.emit()
         self.controller.cancel()
         self._append_log("Cancelación solicitada")
         self.cancel_btn.setEnabled(False)
@@ -694,6 +724,14 @@ class DownloadsWorkspace(BaseWorkspace):
         self.global_stats_label.setText(f"{percent}% completado")
 
     def _on_batch_finished(self):
+        if self._pending_pairs:
+            pairs, self._pending_pairs = self._pending_pairs, []
+            self._preview_failures = []
+            # Diferido: el gestor de descargas todavía está cerrando la tanda que
+            # termina, y si la nueva arranca ahora le limpia las cookies y la sesión.
+            QTimer.singleShot(0, lambda: self._begin_batch(pairs, keep_counts=True))
+            return
+        self.batch_settled.emit()
         elapsed = time.time() - self.start_time
         self._append_log("Tanda terminada")
 
@@ -714,6 +752,8 @@ class DownloadsWorkspace(BaseWorkspace):
 
     def _on_batch_error(self, message: str):
         self._append_log(f"Error en la tanda: {message}")
+        self._pending_pairs = []
+        self.batch_settled.emit()
         QMessageBox.critical(self, "WaveLoad", message)
         self.stack.setCurrentIndex(0)
 
@@ -721,7 +761,9 @@ class DownloadsWorkspace(BaseWorkspace):
     # UTILS
     # ----------------------------------------------------
     def _reset_to_input(self):
-        self.input_box.clear()
+        # Lo pegado sigue ahí si la tanda vino de otra pantalla.
+        if self._input_consumed:
+            self.input_box.clear()
         self.stack.setCurrentIndex(0)
 
     def _open_output_folder(self):

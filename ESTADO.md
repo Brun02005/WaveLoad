@@ -741,3 +741,306 @@ izquierda flexible (240–300), título del set con prioridad y la ayuda en un g
 Ventana mínima 1024×680 (antes 1280×760, más que una laptop 1080p al 125 %).
 Verificado con capturas a escala 1,25 y ventana mínima con el panel abierto.
 15 tests nuevos; 646 en verde.
+
+### 2026-11-09 — unidad 17: descargas con calidad real y detector de calidad
+**La causa:** la app forzaba `player_client: web, android, tv` en yt-dlp. Con eso YouTube
+ofrece un solo formato de audio, el `18`: un video de 360p. Por eso todo lo descargado
+decía 320 kbps y cortaba en 15–16 kHz. Medido sobre dos temas: formato 18 ≈ 16 kHz, AAC 140
+≈ 16 kHz, **Opus 251 = 20 kHz**, y Opus pasado a MP3 320 conserva los 20 kHz.
+
+**Hecho:**
+- Descarga con los clientes por defecto (Opus 251); los forzados quedan sólo como segundo
+  intento si el formato no está disponible. Vista previa y metadatos, igual. El resolver de
+  la vista previa ya no puede elegir una storyboard (`vcodec none` sin audio).
+- `core/audio_formats.py` y Ajustes → "Formato de las descargas": MP3, AIFF, FLAC, WAV. FLAC
+  fijado en 16 bits (desde Opus FFmpeg escribía 24 y pesaba más que AIFF); WAV lleva un chunk
+  ID3 con mutagen. `AssetType` suma `AUDIO_AIFF` y `AUDIO_M4A`.
+- `services/quality_service.py`: corte de agudos en dos tramos, gana el mayor. Nuevo
+  namespace derivado `quality` (`high` ≥ 19 kHz, `medium` ≥ 17, `low` el resto), columna
+  `track_analysis.spectral_cutoff_hz` por migración idempotente. Se mide en cada análisis y,
+  al arrancar, en segundo plano y con prioridad baja para lo que no se midió (0,18 s/pista).
+- Interfaz: columna "Calidad", resumen en el encabezado, panel con "Calidad real" contra
+  "El archivo dice"; `quality:low` filtrable en Colecciones.
+- `load_audio`: decodifica con FFmpeg lo que libsndfile no lee. librosa 1.0 ya no trae
+  audioread, así que importar un M4A fallaba al analizarlo. `audioread` salió del spec.
+- Corregido: `failed_items` / `skipped_downloads` sólo existían tras iniciar una tanda desde
+  la pantalla; una sesión recuperada fallaba al terminar.
+
+**Decidido:** no se ofrece "original sin re-codificar" (cambia 6.3 del plan): el mejor audio
+es Opus y Rekordbox y los CDJ no lo leen. El detector mide ancho de banda, no otros
+artefactos: un tema lo-fi también da bajo, y eso sigue siendo cierto de lo que va a sonar.
+
+**Verificado con una descarga real a AIFF** por el pipeline completo: mismo tema, de 15,8 a
+20,0 kHz, analizado y etiquetado. 48 tests nuevos; 694 en verde.
+
+**Dato:** las 87 pistas de la librería dan calidad baja: bajaron con el código viejo y hay
+que volver a descargarlas para mejorarlas. El `.exe` sigue sin probarse en una PC limpia.
+**Siguiente:** "Volver a descargar" desde el menú (a confirmar), recalibrar energía,
+limpieza de títulos en lote.
+
+### 2026-11-09 — unidad 18: volver a descargar en mejor calidad
+
+**Hecho:**
+- `services/redownload_service.py` y `workers/redownload_worker.py`: baja y convierte aparte,
+  mide el archivo nuevo y el viejo, y reemplaza sólo si gana al menos 500 Hz. El viejo va a la
+  Papelera; si no se puede mover, no cambia nada. La pista conserva etiquetas, crates y lugar
+  en la librería, y se vuelve a analizar. Sin enlace (importadas) no se ofrece.
+- Entradas: clic derecho y botón "Mejorar calidad (N)" en la Librería, con progreso y cancelar.
+  Cancelar deja terminar lo que está en curso.
+- `update_audio_path` acepta el tipo de asset, por si cambia el formato.
+- La sesión de cookies ahora tiene dueños: la cola y esta tanda no se borran el archivo entre sí.
+
+**Verificado:** dos pistas reales sobre una copia, de 15,8 y 15,0 kHz a 20,0 kHz, con BPM y tono
+recalculados y la etiqueta manual intacta. Papelera simulada en esa prueba.
+
+### 2026-11-09 — unidad 19: Descubrir, recomendaciones a partir de una canción
+
+**Hecho:**
+- Pantalla "Descubrir" (`ui/workspaces/discover_workspace.py`): se elige una canción con el
+  buscador o con clic derecho → "Buscar parecidas". Izquierda, lo que mezcla de la librería por
+  tono y BPM; clic en una sigue desde ahí. Derecha, temas nuevos para escuchar y descargar.
+- `services/recommendation_service.py`: YouTube da la radio del tema (a las importadas se las
+  busca primero); SoundCloud, una búsqueda por artista y título. Se filtran sets y previews, lo
+  que ya está en la librería (por enlace o por nombre normalizado) y lo repetido. Cada búsqueda
+  queda en memoria durante la sesión.
+- `DownloadsWorkspace.enqueue`: suma temas sin pasar por el cuadro de enlaces; si hay una tanda
+  en curso, salen al terminar. Lo pegado en el cuadro no se pierde.
+
+**Decidido:**
+- Spotify no está: cerró recomendaciones y datos de audio a apps nuevas desde el 27/11/2024, y
+  el modo desarrollo pide cuenta Premium desde febrero de 2026. Tampoco deja bajar audio. Sus
+  enlaces pegados en Descargas siguen funcionando. La pantalla lo aclara.
+- En SoundCloud, los temas con DRM no se ofrecen ni se intenta saltear la protección. Sólo se
+  sabe pidiendo cada tema, así que se consulta uno por uno antes de mostrarlo.
+
+**Corregido al verificar:**
+- La segunda tanda de una sesión emitía índices que no eran los de sus tarjetas: quedaban
+  congeladas y el resumen daba cero descargas. Pasaba también con "Nueva tanda".
+- La validación leía las cookies del navegador aunque estuvieran apagadas en Ajustes.
+
+**Verificado en vivo:** búsqueda en 4 a 7 s, preescucha de las dos fuentes y descarga de un tema
+de cada una hasta la librería. 90 tests nuevos entre las dos unidades; 784 en verde.
+
+**Dato:** el tema de SoundCloud descargado midió 16,1 kHz (calidad baja) y el de YouTube 19,9 kHz.
+Los resultados en línea no muestran BPM ni tono hasta bajarlos. El `.exe` sigue sin probarse en
+una PC limpia.
+**Siguiente:** BPM y tono de los candidatos antes de bajarlos, recalibrar energía, limpieza de
+títulos en lote.
+
+### 2026-11-09 — unidad 20: BPM y tono de temas en línea
+
+**Hecho:** `services/stream_analysis_service.py` lee 45 s del stream (desde el segundo 30) y los
+pasa por el mismo motor que la librería (`AnalysisService.analyze_samples`). Descubrir muestra
+tono, BPM y cómo le queda a la canción elegida (`describe_match`); lo que no mezcla queda
+atenuado. Dos análisis a la vez, de fondo; al cambiar de canción se descarta lo pendiente.
+Resultados en memoria durante la sesión.
+
+**Verificado en vivo:** 13 temas en 28 a 33 s, búsqueda incluida. Contra la librería: 132,0 / 132,0
+y 134,6 / 135,0 BPM, mismo tono; en un tercero el tono dio distinto (2B / 6A). Es un pedazo del
+tema: orienta, no reemplaza el análisis completo.
+
+### 2026-11-09 — unidad 21: Consola de transiciones
+
+**Hecho:**
+- `services/mix_engine.py`: dos decks, crossfader de igual potencia, keylock (WSOLA), corte de
+  graves, sync, nudge, mitad/doble tiempo y transiciones. Rampa: los dos decks van del tempo del
+  que sale al del que entra, con cambio de graves a la mitad. Corte: 2 beats, sin tocar tempos.
+  "Repetir" vuelve 8 beats antes de la entrada. Sin Qt: se prueba midiendo la señal.
+- `services/beatgrid_service.py`: tempo y fase del bombo. Busca el tempo apilando golpes y ubica
+  el ataque en el golpe promedio de todo el tema.
+- `services/transition_advisor.py`: dice si subís o bajás, cuánto, si el tono choca y qué rampa
+  conviene. Medidor: hasta 15 ms en fase, hasta 30 casi, más zapatean.
+- `infrastructure/audio_output.py`: QAudioSink en hilo propio. Sin dependencias nuevas.
+- `ui/workspaces/console_workspace.py`, `ui/widgets/deck_wave.py`. Se llega por la navegación, por
+  clic derecho (deck A o B, o dos pistas seleccionadas) y desde Descubrir, también con temas sin
+  descargar. Teclas Q y P. La Consola y el reproductor de abajo se callan entre sí.
+
+**Decidido:** la onda en detalle se dibuja en beats, así las marcas de dos temas en fase quedan
+alineadas sea cual sea su tempo. scipy se importa recién al cargar un deck: tarda más de un
+segundo y no debe pesar al abrir la app.
+
+**Corregido al verificar:**
+- La primera grilla le erraba al golpe por decenas de milisegundos: medía la vibración del bombo.
+- Mitad de tiempo: el factor estaba invertido en la velocidad, la alineación y la entrada.
+- El corte de graves dejaba pasar casi la mitad a 60 Hz (restaba un pasabajos desfasado).
+- El medidor marcaba falsos desfases al leer los decks mientras el hilo de audio los movía.
+- El modo Corte cruzaba durante el largo elegido: con tempos distintos, eso zapatea.
+
+**Verificado:** 105 tests nuevos; 889 en verde. Transición real de 129 a 155 BPM con la salida
+de audio andando a volumen 0: 14,1 s reales y 14,1 s de audio, cero cortes, desfase de grilla
+menor a 5 ms. Render: 0,34 ms de mediana y 1,46 ms el peor, con límite de 23 ms. Grillas sobre 30
+temas reales: 29 con pulso claro; entre pares, 2 ms de mediana, 86 % dentro de 15 ms, peor 40 ms.
+
+**Dato:** nadie escuchó esto todavía. Falta juzgar a oído cómo suena el keylock con saltos grandes
+y si los umbrales del medidor y del consejo son los correctos. No se detecta el primer tiempo del
+compás: "cada 4 beats" se cuenta desde la grilla, y la frase se acomoda eligiendo a mano el punto
+de entrada. Una sola salida de audio: no hay preescucha por auriculares. Cada deck ocupa unos
+150 MB por 7 minutos de tema. Algunos BPM guardados están corridos (161,2 contra 160 reales).
+**Siguiente:** ajustar con lo que diga el oído, llevar el BPM preciso de la grilla a la librería,
+detectar el primer tiempo del compás.
+
+### 2026-11-09 — unidad 22: arrastrar a los decks, set del grafo en la Consola, hot cues y memorias
+
+**Hecho:**
+- `ui/widgets/console_browser.py`: lista dentro de la Consola con la librería, colecciones,
+  crates o el set del grafo, y filtro. Se arrastra a un deck o a su onda; si se sueltan dos, el
+  segundo va al otro deck. Doble clic carga en el deck libre y nunca pisa lo que está sonando.
+  Reemplaza a los buscadores de cada deck (`LibraryPicker` queda para Descubrir).
+- Grafo: botón "Armar en la Consola" en el panel del set, en el orden que se ve. La Consola
+  recorre las transiciones con Anterior y Siguiente: el tema que quedó sonando sigue, y el
+  próximo se carga en el otro deck. El que sale arranca en su última memoria o 64 beats antes del
+  final. El consejo y el botón Mezclar siguen el sentido real (B a A, si corresponde).
+- Cues: `domain/cues.py`, `storage/cue_repository.py` (tabla `track_cues`, migración idempotente,
+  se borran con la pista), `services/cue_service.py`. Ocho hot cues y memorias sin límite, sobre el
+  golpe más cercano. Hot cue vacío marca, lleno salta; clic derecho mueve o borra. La primera
+  memoria es donde entra el tema. Se ven en las dos ondas.
+- Con los decks en sync, saltar a un cue cae en la misma parte del beat: no rompe la fase.
+- Exportar a rekordbox XML ahora lleva los cues (`POSITION_MARK`, `Num` -1 en las memorias).
+
+**Decidido:** un tema en línea sólo guarda sus cues mientras está cargado, porque todavía no tiene
+una pista en la librería; el deck lo avisa. El botón del grafo no se llama "Armar set" para no
+confundirse con el que ya ordena el mapa.
+
+**Verificado:** 50 tests nuevos; 939 en verde. Recorrido real sobre una copia
+(volumen 0): mapa, Armar set, Consola, cues guardados en la base, mezcla en fase sin cortes,
+Siguiente sin cortar lo que suena. Arrastre probado con eventos de Qt: arranca con el tema correcto
+y el deck y la onda lo reciben.
+
+**Dato:** falta probar con el mouse real, porque el arrastre del sistema no se puede simular. El
+XML no se importó todavía en rekordbox. "Volver a descargar" reemplaza el archivo y los cues
+pueden quedar corridos si el audio nuevo arranca distinto. El set del grafo no se guarda entre
+sesiones.
+**Siguiente:** lo que surja al usar la Consola a oído.
+
+### 2026-11-09 — identidad visual nueva a partir del logo
+**Hecho:** logo redibujado en vector (`ui/theme/brand.py`) desde el PNG original, que queda
+en `brand/` junto con las copias en SVG. Paleta nueva en `colors.py`: negro, crema y lima,
+medidos del logo. Ícono del .exe regenerado, dibujado a cada tamaño
+(`tools/build_brand_assets.py`). El logo y el ícono de ventana se dibujan desde el código:
+`ui/waveload_icon.png` se borró y ya no se empaqueta. Sacados los colores literales que
+quedaban fuera del tema (teal viejo en grafo y etiquetas); los translúcidos se derivan con
+`with_alpha`, y se eliminaron los alias con nombre de color (`PRIMARY_GREEN`, `NEON_GREEN`,
+`TEXT_GREEN` y otros). 35 tests nuevos (`tests/test_brand.py`); 681 en verde.
+Pruebas visuales: `tools/visual_check.py` compara 17 capturas (pantallas, estados de
+descarga, diálogos, logo e ícono) con `tests/visual_baseline`. Es hermético: librería
+sintética fija y `QSettings` en un archivo temporal. Validado con 5 corridas estables y 7
+regresiones inyectadas, todas detectadas.
+
+**Decidido:**
+- El lima se reserva para la acción principal, lo activo, el progreso y el foco. Los datos
+  que se repiten por fila van en crema: las barras de energía en lima le ganaban al botón.
+- Un solo verde: `STATUS_VALID` es el lima. El estado siempre lleva también icono o texto.
+- El rectángulo pálido de la banda lima es parte del diseño y se reproduce con su corte
+  duro. El logo lleva ™ en lugar del ® del PNG original: la marca no está registrada.
+- Las pruebas visuales van fuera de pytest, que sigue sin Qt. Tolerancia de 1 nivel por
+  canal: con 12 no se detectaban cambios reales de tokens. Las referencias valen para esta
+  plataforma; en otra máquina hay que regenerarlas y comparar a ojo.
+- Inter sigue siendo la fuente de la interfaz. La palabra del logo es vector, no texto.
+
+**Sin verificar:** el .exe no se recompiló con estos cambios.
+**Pendiente:** conseguir el vector original del logo, si existe. Mientras tanto, la fuente
+de verdad es la reconstrucción de `ui/theme/brand.py`.
+
+### 2026-11-09 — unidad 23: empatar a mano, cues automáticos y guía
+
+**Hecho:**
+- Empate a mano. La onda en detalle se dibuja en tiempo real, igual para los dos decks, y se agarra
+  con el mouse: arrastrar corre el tema, un clic lleva ese punto a la línea (con imán de 60 ms al
+  golpe si el pulso es claro), la rueda ajusta de a 4 ms. Sonando, un corrimiento chico se hace
+  acelerando o frenando un instante (`MixEngine.shift`, sin cortar el audio).
+- "Tocar los dos" (o barra espaciadora en la Consola) arranca los dos en la misma porción de audio.
+  Tempo con `−` y `+` de a 0,05 BPM y control de a 0,01 %. El mensaje dice cuál va más rápido y por
+  cuántos BPM. Lo automático pasó a segundo plano: "Sincronizar" y "Mezcla automática".
+- `services/auto_cue_service.py`: lee la estructura por los graves de cada compás y encuentra el
+  primer tiempo del compás. "Cues automáticos" marca entrada, antes del drop, drops, quiebre y
+  salida, siempre en los mismos botones (1 entrada, 2 drop, 3 quiebre, 4 segundo drop, 8 salida). No
+  pisa lo marcado a mano, y "Quitar automáticos" saca sólo lo suyo. `track_cues` suma `label` y
+  `origin` por migración. Las transiciones ahora entran en el uno real del compás.
+- `ui/dialogs/console_guide_dialog.py`: guía con Empatar a mano, Memory cues, Hot cues y Cues
+  automáticos, con los nombres de los botones. Un tema sin cues ofrece marcarlos o aprender, y cada
+  botón explica para qué sirve su punto.
+
+**Corregido al verificar:**
+- La onda se dibujaba corrida respecto del audio: 200,45 puntos por segundo leídos como 200, unos
+  68 ms a los 30 s y cada vez más. Con esto, un clic sobre un golpe caía en otro lado.
+- La marca de beat quedaba en la subida de los graves, hasta 25 ms después del clic del bombo, y un
+  cue le cortaba el ataque. Ahora va al arranque del golpe.
+- Un tramo con pocos graves en la intro se tomaba como silencio, y corría entrada y drop.
+
+**Decidido:** alinear por el arranque del golpe y no por los graves. Entre pares de temas (29 con
+pulso claro), la diferencia típica de arranque baja de 17 a 5 ms, y la de graves sube de 2 a 12 ms.
+Las cifras de la unidad 21 (2 ms, 86 % dentro de 15 ms) miraban sólo los graves. Con la medida de
+arranque, 53 % queda dentro de 15 ms; esa medida se satura cuando hay otros sonidos sobre el golpe,
+así que es una cota pobre. El resto se corrige a mano, que es lo que agrega esta unidad.
+
+**Verificado:** 1037 tests en verde. Recorrido real con volumen 0: cues automáticos en temas reales,
+clic en la onda, tocar los dos, afinar de 129 a 132 BPM, arrastrar hasta dejar la fase en 0 ms, sin
+cortes. Estructura sobre 22 temas: las partes salen en 8, 16 y 32 compases casi siempre.
+
+**Dato:** nadie escuchó esto todavía, y es lo que falta. La estructura se lee por la energía: falla
+en temas sin bombo o con graves parejos. Un cue marcado antes de este cambio queda donde estaba,
+hasta 25 ms después del arranque del golpe. Los cues automáticos sólo se generan al pedirlos, tema
+por tema; no hay todavía marcado en lote para un set.
+**Siguiente:** lo que diga el oído; marcar en lote los temas de un set.
+
+### 2026-11-10 — unidad 24: empatar a mano sin saltos
+
+**Problema (reportado):** al empatar a mano, un clic en la onda hacía que el tema "se pasara de
+largo" y se trabara. **Causa medida:** no era rendimiento (dibujar 0,2 ms, evento de mouse 0,5 ms,
+cero cortes de audio); sonando, cada clic saltaba al punto del clic (10 clics adelantaron el tema
+~6 s, con un corte en cada uno), y el arrastre alcanzaba a la mano de a poco y seguía corriéndose
+después de soltar.
+**Hecho:** sonando, un clic ya no mueve el tema; se corre arrastrando, como un disco. El tema
+alcanza a la mano en ~100 ms (puede ir de parado al doble mientras acomoda) y la onda se dibuja
+ya en su lugar. Parado, el clic sigue llevando el punto a la línea. Ctrl + rueda: zoom.
+
+### 2026-11-10 — unidad 25: análisis más fiable y energía recalibrada
+
+**Hecho:**
+- El análisis lee el tema entero: tres tramos (a los 15 s, al 30 % y al 55 %) proponen un tempo y
+  gana el que mejor encaja con la grilla de todo el tema, si la grilla está segura (confianza ≥ 3);
+  si no, queda la estimación de siempre. El BPM sale entero cuando lo es. El tono sale del cuerpo.
+- Energía: volumen, densidad de golpes y brillo, guardados crudos en `track_analysis` y comparados
+  contra la librería por percentiles (`services/energy_calibration_service.py`). Se recalibra al
+  abrir y cuando termina un análisis, sin re-analizar.
+
+**Medido sobre una copia de la librería (88 temas):** energía antes 18 % en 10 y media 7,4;
+después repartida de 1 a 10, 6 % en 10, media 5,5. 26 BPM cambiaron ≥ 0,3: entre ellos
+"Heads Will Roll" 86,9 → 132 (la grilla lo confirma con confianza 8,3) y "DRAMATIKA!" 161,2 → 160.
+**Corregido al medir:** un solo tramo del cuerpo caía en quiebres y daba 2/3 del tempo ("Devotion"
+128 → 85,3); con tres tramos ya no. Un edit sin pulso claro pasaba a un tempo dudoso: ahora no.
+**Dato:** 5,2 s por tema (antes 2,9). Para que la librería tome esto hay que correr "Analizar
+librería" una vez. 24 tonos cambiaron; no hay forma de verificarlos sin oírlos.
+
+### 2026-11-10 — unidad 26: limpieza de nombres
+
+`services/metadata_cleanup_service.py` (sobre el `filename_cleaner_service` que existía sin
+interfaz). Botón "Limpiar nombres (N)" en la Librería con vista previa y casillas; cambia la
+librería y, en MP3, los tags del archivo (no lo renombra). Las descargas nuevas entran limpias.
+Sobre la librería propone 37 cambios. **Corregido al verificar:** cuatro reglas mal ("Tema (Mix) -
+Artista", "Tema - German Remix", canales "- Topic", cola "** Classic…") y una que no era estable:
+limpiar dos veces cambiaba otra vez. Hay una prueba de que limpiar dos veces da lo mismo.
+
+### 2026-11-10 — unidad 27: conversor de formatos
+
+Clic derecho → "Convertir a…": AIFF (CDJ), FLAC, WAV, MP3 320. Antes de convertir dice si gana,
+pierde o sólo cambia el envase, y cuánto va a ocupar. Reemplazar (el viejo a la Papelera, se
+conservan análisis, etiquetas, crates y cues) o copia aparte. Probado con FFmpeg real y con una
+pista copiada: MP3 → AIFF en 0,6 s.
+
+### 2026-11-10 — unidad 28: cues mejorados y preparación en lote
+
+"Preparar para mezclar" (clic derecho en la Librería) y "Preparar el set" (Consola): afinan el BPM
+con la grilla y marcan cues automáticos de muchos temas, sin tocar los manuales. En la Consola:
+cada botón muestra el nombre de su cue, mantener apretado un cue o "Volver" con el deck parado lo
+escucha y al soltar vuelve, y una opción marca cues solos al cargar un tema sin cues (se recuerda).
+Sobre una copia: 3 temas en 6 s; afinó "DRAMATIKA!" 161,2 → 160 y "Toxic" 128,9 → 129.
+
+### 2026-11-10 — unidad 29: el .exe
+
+PyInstaller 6.22.3 (ahora en `requirements-dev.txt`). Se armó con `WaveLoad.spec` sin cambios:
+254 MB, incluye FFmpeg y el plugin de audio de Qt. Probado en esta PC, con FFmpeg fuera del PATH y
+una copia de la librería: arranca, migra la base, midió con el análisis empaquetado los 3 temas
+que se dejaron sin medir, y cierra solo.
+**Dato:** no es una PC limpia: esta máquina tiene Python y librerías del sistema que una nueva
+puede no tener. Falta probarlo en otra computadora, y no se probó la Consola sonando desde el .exe.

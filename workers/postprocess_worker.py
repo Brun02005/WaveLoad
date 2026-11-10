@@ -5,6 +5,7 @@ import traceback
 from pathlib import Path
 from PySide6.QtCore import QRunnable, QObject, Signal
 
+from core.audio_formats import ffmpeg_output_args, get_output_format
 from domain.models import DownloadItem
 
 logger = logging.getLogger(__name__)
@@ -19,10 +20,12 @@ class PostProcessWorker(QRunnable):
     Worker for converting downloaded media to MP3 and embedding metadata.
     Runs ffmpeg directly.
     """
-    def __init__(self, item: DownloadItem, downloaded_file_path: str, bitrate: str = "320"):
+    def __init__(self, item: DownloadItem, downloaded_file_path: str, bitrate: str = "320",
+                 audio_format: str = "mp3"):
         super().__init__()
         self.item = item
         self.bitrate = bitrate
+        self.output_format = get_output_format(audio_format)
         self.downloaded_file_path = Path(downloaded_file_path)
         self.signals = PostProcessSignals()
         self._cancelled = False
@@ -32,19 +35,21 @@ class PostProcessWorker(QRunnable):
 
     def run(self):
         logger.info(f"Worker started post-processing {self.downloaded_file_path}")
-        
+
         try:
             if self._cancelled:
                 raise Exception("Cancelado por el usuario")
 
-            self.signals.progress.emit(self.item.id, "Convirtiendo a MP3...")
+            self.signals.progress.emit(self.item.id, f"Convirtiendo a {self.output_format.label}...")
 
-            from core.utils import build_final_mp3_path
-            final_mp3_path = build_final_mp3_path(self.item.output_dir, self.item.title)
+            from core.utils import build_final_audio_path
+            final_mp3_path = build_final_audio_path(
+                self.item.output_dir, self.item.title, self.output_format.key
+            )
 
             # If the downloaded file is already the final mp3 file, we just rename or keep it
             if self.downloaded_file_path.resolve() == final_mp3_path.resolve():
-                logger.info(f"File is already MP3: {final_mp3_path}")
+                logger.info(f"File is already in the final format: {final_mp3_path}")
             else:
                 # Make sure the destination directory exists (e.g. after a folder change).
                 final_mp3_path.parent.mkdir(parents=True, exist_ok=True)
@@ -97,9 +102,7 @@ class PostProcessWorker(QRunnable):
             "-y",                # overwrite
             "-i", str(self.downloaded_file_path),
             "-vn",               # no video
-            "-ar", "44100",
-            "-ac", "2",
-            "-b:a", f"{self.bitrate}k",
+            *ffmpeg_output_args(self.output_format, self.bitrate),
         ]
         if self.item.title:
             cmd.extend(["-metadata", f"title={self.item.title}"])
@@ -141,6 +144,7 @@ class PostProcessWorker(QRunnable):
             output_ok = final_mp3_path.exists() and final_mp3_path.stat().st_size > 0
 
             if process.returncode == 0 and output_ok:
+                self._write_wav_tags(final_mp3_path)
                 return  # success
 
             # Extract the most informative stderr line (last non-empty one).
@@ -162,6 +166,24 @@ class PostProcessWorker(QRunnable):
                 pass
 
         raise Exception(self._friendly_ffmpeg_error(last_error))
+
+    def _write_wav_tags(self, path: Path) -> None:
+        """FFmpeg sólo escribe en WAV un bloque INFO que los programas de DJ
+        ignoran. Un chunk ID3 es lo que sí leen. Si falla, el audio ya está bien."""
+        if self.output_format.key != "wav":
+            return
+        try:
+            from mutagen.id3 import TIT2, TPE1  # noqa: PLC0415
+            from mutagen.wave import WAVE  # noqa: PLC0415
+            audio = WAVE(str(path))
+            if audio.tags is None:
+                audio.add_tags()
+            audio.tags.add(TIT2(encoding=3, text=self.item.title or ""))
+            if self.item.uploader:
+                audio.tags.add(TPE1(encoding=3, text=self.item.uploader))
+            audio.save()
+        except Exception as e:
+            logger.debug(f"Could not write WAV tags for {path.name}: {e}")
 
     @staticmethod
     def _friendly_ffmpeg_error(stderr_line: str) -> str:

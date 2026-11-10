@@ -10,6 +10,7 @@ the UI layer maps the updated Track for display.
 """
 
 import logging
+import os
 import uuid
 from typing import Optional
 
@@ -17,7 +18,7 @@ from PySide6.QtCore import QObject, Signal, QThreadPool
 
 from core.event_bus import event_bus, TrackAnalyzedEvent
 from domain.repositories.track_repository import TrackRepository
-from workers.analysis_worker import AnalysisWorker
+from workers.analysis_worker import AnalysisWorker, QualityWorker
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +44,8 @@ class AnalysisCoordinator(QObject):
     engine_unavailable = Signal(str)      # motivo
     # Resumen de una corrida de librería que terminó con fallos.
     batch_finished = Signal(int, int)     # analizados, fallidos
+    quality_ready = Signal(str)           # track_id cuya calidad se acaba de medir
+    energy_recalibrated = Signal(list)    # ids cuya energía cambió al comparar con la librería
 
     def __init__(self, repository: TrackRepository):
         super().__init__()
@@ -54,6 +57,9 @@ class AnalysisCoordinator(QObject):
         # Tracks encolados o corriendo: pedir dos veces el mismo track no lanza
         # dos workers escribiendo el ID3 del mismo archivo.
         self._in_flight: set[str] = set()
+        # Aparte de _in_flight: medir la calidad no escribe en el archivo, y no
+        # tiene que impedir que "Analizar librería" tome esa pista.
+        self._quality_workers: dict = {}
         # Tracks de la corrida de librería en curso. El progreso cuenta sólo
         # éstos: un análisis suelto (descarga nueva) no lo descuadra.
         self._batch: set[str] = set()
@@ -62,6 +68,8 @@ class AnalysisCoordinator(QObject):
         self._failed = 0
         self._engine_error: Optional[str] = None
         self._engine_checked = False
+        # Lo pone la ventana. Recalibra la energía cuando no queda nada por analizar.
+        self.energy_calibrator = None
 
     def engine_error(self) -> Optional[str]:
         if not self._engine_checked:
@@ -114,6 +122,52 @@ class AnalysisCoordinator(QObject):
             self._start(track_id, path)
         return len(pending)
 
+    def measure_missing_quality(self, tracks) -> int:
+        """Mide en segundo plano las pistas que todavía no tienen calidad.
+
+        Con prioridad baja: un tema recién descargado se analiza antes. Es
+        reanudable, porque cada resultado se guarda al llegar: si se cierra la
+        app, la próxima vez sigue por las que faltan.
+        """
+        pendientes = 0
+        for track in tracks:
+            if track.spectral_cutoff is not None:
+                continue
+            track_id = str(track.id)
+            path = self._primary_audio_path(track)
+            if not path or track_id in self._quality_workers or not os.path.exists(path):
+                continue
+            worker = QualityWorker(track_id, path)
+            worker.signals.finished.connect(self._on_quality_measured)
+            worker.signals.failed.connect(self._on_quality_failed)
+            # El QThreadPool toma posesión del worker, pero las señales tienen
+            # que sobrevivir hasta llegar.
+            self._quality_workers[track_id] = worker
+            self.pool.start(worker, -1)
+            pendientes += 1
+        return pendientes
+
+    def _on_quality_measured(self, track_id: str, cutoff):
+        self._quality_workers.pop(track_id, None)
+        if cutoff is None:
+            return
+        try:
+            self.repository.save_quality(uuid.UUID(track_id), cutoff)
+            track = self.repository.get_by_id(uuid.UUID(track_id))
+        except Exception as e:
+            logger.error(f"Failed to persist quality for {track_id}: {e}")
+            return
+        if track is not None:
+            # Rehace los tags derivados con todo lo que se sabe de la pista.
+            event_bus.emit(TrackAnalyzedEvent(
+                track_id=track_id, bpm=track.bpm, key_camelot=track.key_camelot,
+                energy=track.energy, spectral_cutoff=cutoff,
+            ))
+        self.quality_ready.emit(track_id)
+
+    def _on_quality_failed(self, track_id: str, _error: str):
+        self._quality_workers.pop(track_id, None)
+
     def _start(self, track_id: str, file_path: str) -> bool:
         if track_id in self._in_flight:
             return False
@@ -127,7 +181,9 @@ class AnalysisCoordinator(QObject):
     def _on_finished(self, track_id: str, result):
         try:
             self.repository.save_analysis(
-                uuid.UUID(track_id), result.bpm, result.key_camelot, result.energy
+                uuid.UUID(track_id), result.bpm, result.key_camelot, result.energy,
+                spectral_cutoff=result.spectral_cutoff,
+                energy_features=getattr(result, "energy_features", None),
             )
         except Exception as e:
             logger.error(f"Failed to persist analysis for {track_id}: {e}")
@@ -141,6 +197,7 @@ class AnalysisCoordinator(QObject):
                     bpm=result.bpm,
                     key_camelot=result.key_camelot,
                     energy=result.energy,
+                    spectral_cutoff=result.spectral_cutoff,
                 )
             )
         self._advance(track_id, failed=False)
@@ -149,8 +206,23 @@ class AnalysisCoordinator(QObject):
     def _on_failed(self, track_id: str, error: str):
         self._advance(track_id, failed=True)
 
+    def recalibrate_energy(self) -> list:
+        if self.energy_calibrator is None:
+            return []
+        try:
+            changed = self.energy_calibrator.recalibrate()
+        except Exception as e:  # noqa: BLE001 — la energía vieja sigue sirviendo
+            logger.error(f"No se pudo recalibrar la energía: {e}")
+            return []
+        if changed:
+            self.energy_recalibrated.emit(changed)
+        return changed
+
     def _advance(self, track_id: str, failed: bool):
         self._in_flight.discard(track_id)
+        # Cada tema nuevo mueve la escala: se recalibra cuando no queda nada en cola.
+        if not self._in_flight:
+            self.recalibrate_energy()
         if track_id not in self._batch:
             return
         self._batch.discard(track_id)

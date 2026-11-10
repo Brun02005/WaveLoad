@@ -343,13 +343,15 @@ class SqliteTagRepository:
 
     # --- lectura de la librería para el backfill --------------------------
 
-    def iter_analyzed_tracks(self) -> Iterator[tuple[str, Optional[float], Optional[str], Optional[float]]]:
-        """``(track_id, bpm, musical_key, energy_level)`` de cada track analizado."""
+    def iter_analyzed_tracks(self) -> Iterator[tuple]:
+        """``(track_id, bpm, musical_key, energy_level, spectral_cutoff_hz)`` de
+        cada track analizado."""
         with self.db.get_connection() as conn:
             for row in conn.execute(
-                "SELECT track_id, bpm, musical_key, energy_level FROM track_analysis"
+                "SELECT track_id, bpm, musical_key, energy_level, spectral_cutoff_hz"
+                " FROM track_analysis"
             ):
-                yield (row[0], row[1], row[2], row[3])
+                yield (row[0], row[1], row[2], row[3], row[4])
 
     def iter_track_sources(self) -> Iterator[tuple[str, Optional[str], Optional[str]]]:
         """``(track_id, source_platform, source_playlist_name)`` de cada track."""

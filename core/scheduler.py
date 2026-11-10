@@ -8,12 +8,10 @@ from core.state_machine import DownloadState
 from domain.models import DownloadItem
 from workers.download_worker import DownloadWorker
 from workers.postprocess_worker import PostProcessWorker
+from core.audio_formats import DEFAULT_OUTPUT_FORMAT, VALID_BITRATES, get_output_format
 from core.config import MAX_CONCURRENT_DOWNLOADS
 
 logger = logging.getLogger(__name__)
-
-VALID_BITRATES = {"320", "256", "192", "128"}
-
 
 class SchedulerSignals(QObject):
     item_updated = Signal(str) # item_id
@@ -28,21 +26,21 @@ class Scheduler(QObject):
         super().__init__()
         self.queue = queue_manager
         self.signals = SchedulerSignals()
-        
+
         self.thread_pool = QThreadPool()
         self.thread_pool.setMaxThreadCount(MAX_CONCURRENT_DOWNLOADS * 2) # Allow space for post-processing
-        
+
         self.max_downloads = MAX_CONCURRENT_DOWNLOADS
         self._active_downloads = set() # Set of item IDs currently downloading
         self._active_workers = {}      # item_id -> QRunnable
         self._finished_workers = []    # Keep references to prevent GC crashes during signal emits
-        
+
         self._is_running = False
-        
+
         # Periodic watchdog and dispatcher
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
-        
+
         self.stalled_timeout = 300 # 5 minutes
 
         # Opciones de la tanda en curso, elegidas en Ajustes. Antes la UI las
@@ -50,10 +48,13 @@ class Scheduler(QObject):
         # se probaban aunque el usuario las hubiera apagado.
         self.audio_quality = "320"
         self.use_browser_auth = True
+        self.audio_format = DEFAULT_OUTPUT_FORMAT
 
-    def configure(self, audio_quality: str = "320", use_browser_auth: bool = True):
+    def configure(self, audio_quality: str = "320", use_browser_auth: bool = True,
+                  audio_format: str = DEFAULT_OUTPUT_FORMAT):
         self.audio_quality = audio_quality if str(audio_quality) in VALID_BITRATES else "320"
         self.use_browser_auth = bool(use_browser_auth)
+        self.audio_format = get_output_format(audio_format).key
 
     def start(self):
         if not self._is_running:
@@ -100,7 +101,7 @@ class Scheduler(QObject):
                 if now - item.last_active_time > self.stalled_timeout:
                     logger.warning(f"Worker for {item.id} is stalled. Cancelling and retrying.")
                     self._handle_failure(item.id, "Stalled worker timeout", is_transient=True)
-                    
+
                     # Force remove worker tracking but keep alive to avoid GC crash if emitting
                     worker = self._active_workers.pop(item.id, None)
                     if worker:
@@ -113,14 +114,14 @@ class Scheduler(QObject):
             item = self.queue.get_next_queued_item()
             if not item:
                 break
-                
+
             self._start_download(item)
 
     def _dispatch_retries(self):
         # Allow retry if under limit
         if len(self._active_downloads) >= self.max_downloads:
             return
-            
+
         now = time.time()
         for item in self.queue.get_all_items():
             if item.state == DownloadState.RETRYING:
@@ -135,14 +136,14 @@ class Scheduler(QObject):
         logger.info(f"Dispatching download for {item.id}")
         self.queue.update_item_state(item.id, DownloadState.DOWNLOADING, "Descargando...")
         item.last_active_time = time.time()
-        
+
         self._active_downloads.add(item.id)
-        
+
         worker = DownloadWorker(item, use_cookies=self.use_browser_auth)
         worker.signals.progress.connect(self._on_progress)
         worker.signals.finished.connect(self._on_download_finished)
         worker.signals.failed.connect(self._on_download_failed)
-        
+
         self._active_workers[item.id] = worker
         self.thread_pool.start(worker)
         self.signals.item_updated.emit(item.id)
@@ -159,23 +160,24 @@ class Scheduler(QObject):
         worker = self._active_workers.pop(item_id, None)
         if worker:
             self._finished_workers.append(worker)
-        
+
         item = self.queue.get_item(item_id)
         if not item:
             return
-            
+
         logger.info(f"Download finished for {item_id}, starting post-processing.")
         self.queue.update_item_state(item_id, DownloadState.POST_PROCESSING, "Convirtiendo a MP3...")
         item.temp_download_path = Path(temp_path)
         item.last_active_time = time.time()
         self.signals.item_updated.emit(item_id)
-        
+
         # Start PostProcessing
-        pp_worker = PostProcessWorker(item, temp_path, bitrate=self.audio_quality)
+        pp_worker = PostProcessWorker(item, temp_path, bitrate=self.audio_quality,
+                                      audio_format=self.audio_format)
         pp_worker.signals.progress.connect(self._on_progress)
         pp_worker.signals.finished.connect(self._on_postprocess_finished)
         pp_worker.signals.failed.connect(self._on_postprocess_failed)
-        
+
         self._active_workers[item_id] = pp_worker
         self.thread_pool.start(pp_worker)
 
@@ -190,11 +192,11 @@ class Scheduler(QObject):
         worker = self._active_workers.pop(item_id, None)
         if worker:
             self._finished_workers.append(worker)
-        
+
         item = self.queue.get_item(item_id)
         if not item:
             return
-            
+
         logger.info(f"Post-processing finished for {item_id}")
         item.final_mp3_path = Path(final_mp3_path)
         self.queue.update_item_state(item_id, DownloadState.COMPLETED, "Completado")
@@ -210,10 +212,10 @@ class Scheduler(QObject):
         item = self.queue.get_item(item_id)
         if not item:
             return
-            
+
         item.last_active_time = time.time()
         item.error_message = error_msg
-        
+
         if is_transient and item.retry_count < item.max_retries:
             item.retry_count += 1
             self.queue.update_item_state(item_id, DownloadState.RETRYING, f"Reintentando ({item.retry_count}/{item.max_retries})...")
@@ -222,7 +224,7 @@ class Scheduler(QObject):
             state = DownloadState.CANCELLED if "Cancelado" in error_msg else DownloadState.FAILED
             self.queue.update_item_state(item_id, state, error_msg)
             logger.error(f"Permanent failure for {item_id}: {error_msg}")
-            
+
         self.signals.item_updated.emit(item_id)
 
     def cancel_item(self, item_id: str):

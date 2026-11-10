@@ -112,6 +112,21 @@ def _bpm_relation(target_bpm: Optional[float], cand_bpm: Optional[float]):
     return "", delta, False
 
 
+def describe_match(target: Dict[str, Any], key: Any, bpm: Any) -> tuple:
+    """(texto, mezcla) de un tema frente a ``target``. Lo usan los temas en línea, que
+    no están en la librería para pasarlos por ``find_compatible``."""
+    t_key, c_key = _parse_camelot(target.get("key")), _parse_camelot(key)
+    if t_key is None or c_key is None:
+        return "", True
+    relation = _relation(t_key, c_key)
+    if relation is None:
+        return "Tono choca", False
+    suffix, _, bpm_ok = _bpm_relation(_parse_bpm(target.get("bpm")), _parse_bpm(bpm))
+    if not bpm_ok:
+        return "Mucha diferencia de BPM", False
+    return f"{relation[0]} · {suffix}" if suffix else relation[0], True
+
+
 class CompatibilityService:
     @staticmethod
     def find_compatible(target: Dict[str, Any], candidates: List[Dict[str, Any]],

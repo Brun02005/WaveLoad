@@ -87,9 +87,16 @@ def sanitize_filename(name: str, max_length: int = 150) -> str:
     return cleaned or "audio"
 
 
-def build_final_mp3_path(output_dir: Path, title: str) -> Path:
+def build_final_audio_path(output_dir: Path, title: str, output_format: str | None = None) -> Path:
+    """La ruta final de una descarga en el formato elegido en Ajustes."""
+    from core.audio_formats import final_audio_path, get_output_format
+
     safe_title = sanitize_filename(clean_title(title))
-    return output_dir / f"{safe_title}.mp3"
+    return final_audio_path(output_dir, safe_title, get_output_format(output_format))
+
+
+def build_final_mp3_path(output_dir: Path, title: str) -> Path:
+    return build_final_audio_path(output_dir, title, "mp3")
 
 
 def build_output_template(output_dir: Path, title: str) -> str:

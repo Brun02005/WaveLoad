@@ -24,9 +24,12 @@ class ValidationSignals(QObject):
     batch_finished = Signal()
 
 class BatchValidationWorker(QRunnable):
-    def __init__(self, urls: List[str], output_dir: Path, start_index: int = 0):
+    def __init__(self, urls: List[str], output_dir: Path, start_index: int = 0,
+                 audio_format: str = "mp3", use_cookies: bool = True):
         super().__init__()
         self.urls = urls
+        self.use_cookies = use_cookies
+        self.audio_format = audio_format
         # Los índices que emite son globales (los de la UI), no relativos a
         # esta tanda: así quien escucha no necesita traducirlos.
         self.start_index = start_index
@@ -41,8 +44,9 @@ class BatchValidationWorker(QRunnable):
         valid_items = []
         total = len(self.urls)
 
-        # Initialize cookie session once for the batch
-        if self.urls:
+        # Initialize cookie session once for the batch. Con las cookies apagadas en
+        # Ajustes no se toca ningún navegador, tampoco para validar.
+        if self.urls and self.use_cookies:
             cookie_service.initialize_session(self.urls[0])
 
         for index, url in enumerate(self.urls, start=self.start_index):
@@ -54,9 +58,9 @@ class BatchValidationWorker(QRunnable):
                 metadata = MetadataService.extract_metadata(url)
 
                 # Check for duplicates or invalid using the unified path builder
-                from core.utils import build_final_mp3_path
+                from core.utils import build_final_audio_path
                 title = metadata.get("title", "Desconocido")
-                final_mp3 = build_final_mp3_path(self.output_dir, title)
+                final_mp3 = build_final_audio_path(self.output_dir, title, self.audio_format)
 
                 if final_mp3.exists():
                     self.signals.item_validated.emit(index, title, "duplicado", "Ya existe en la carpeta.")
@@ -136,12 +140,13 @@ class DownloadManager(QObject):
         audio_quality: str = "320",
         max_workers: Optional[int] = None,
         write_id3_tags: bool = True,
+        audio_format: str = "mp3",
     ):
         """Called by UI to enqueue new downloads."""
         # resolve_download_dir() creates the folder and falls back if it's not
         # writable, so a download never fails just because it's missing.
         output_dir = resolve_download_dir(output_dir)
-        self.scheduler.configure(audio_quality, use_browser_auth)
+        self.scheduler.configure(audio_quality, use_browser_auth, audio_format)
 
         # We need to map new URLs to new UI indices
         start_index = len(self._url_to_index)
@@ -150,7 +155,8 @@ class DownloadManager(QObject):
 
         self._total_batch += len(urls)
 
-        worker = BatchValidationWorker(urls, output_dir, start_index)
+        worker = BatchValidationWorker(urls, output_dir, start_index, audio_format,
+                                       use_cookies=use_browser_auth)
         worker.signals.log.connect(self.log.emit)
         # Métodos de este QObject, no lambdas: así las señales del hilo del
         # worker llegan encoladas al hilo principal, donde vive el contador.
@@ -219,9 +225,18 @@ class DownloadManager(QObject):
 
             self._save_session()
 
+    def _reset_batch_counters(self):
+        """La pantalla numera cada tanda desde cero. Sin esto, la segunda de una
+        sesión emitía índices que no eran de sus tarjetas: quedaban congeladas y el
+        resumen daba cero descargas."""
+        self._url_to_index = {}
+        self._total_batch = 0
+        self._completed_in_batch = 0
+
     def _on_scheduler_batch_finished(self):
         # Once all tasks in queue are terminal
         self.log.emit("Cola terminada")
+        self._reset_batch_counters()
         self.batch_finished.emit()
         self.session_store.clear_session()
         cookie_service.cleanup_session()
@@ -234,6 +249,7 @@ class DownloadManager(QObject):
                 self.queue_manager.update_item_state(item.id, DownloadState.CANCELLED, "Cancelado")
                 self._on_item_updated(item.id)
 
+        self._reset_batch_counters()
         self.session_store.clear_session()
         cookie_service.cleanup_session()
 

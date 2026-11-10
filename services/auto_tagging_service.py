@@ -108,7 +108,8 @@ class AutoTaggingService:
 
         try:
             agregados, quitados = self.tagging.sync_derived(
-                track_id, event.bpm, event.key_camelot, event.energy
+                track_id, event.bpm, event.key_camelot, event.energy,
+                spectral_cutoff=event.spectral_cutoff,
             )
         except Exception as exc:
             logger.error("No se pudieron derivar los tags de %s: %s", track_id, exc)

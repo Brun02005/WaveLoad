@@ -64,19 +64,19 @@ class MetadataService:
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/115.0.0.0 Safari/537.36",
             "Accept-Language": "en-US,en;q=0.9"
         }
-        
+
         async with aiohttp.ClientSession(headers=headers) as session:
             async with session.get(url, timeout=10) as response:
                 if response.status != 200:
                     return None
                 html = await response.text()
-                
+
         match = YT_INITIAL_PLAYER_RE.search(html)
         if not match:
             return None
-            
+
         data = json.loads(match.group(1))
-        
+
         playability = data.get("playabilityStatus", {}).get("status")
         if playability not in ("OK", "UNPLAYABLE", "LOGIN_REQUIRED"):
             # UNPLAYABLE or LOGIN_REQUIRED might mean it's private, but yt-dlp might handle it if we have cookies.
@@ -87,11 +87,11 @@ class MetadataService:
         video_details = data.get("videoDetails")
         if not video_details:
             return None
-            
+
         title = video_details.get("title", "Desconocido")
         uploader = video_details.get("author", "Canal Desconocido")
         duration_sec = int(video_details.get("lengthSeconds", "0"))
-        
+
         thumbnails = video_details.get("thumbnail", {}).get("thumbnails", [])
         thumb_url = None
         if thumbnails:
@@ -100,7 +100,7 @@ class MetadataService:
             # Usually ends with a query string like ?sqp=..., we can strip it for the base image
             if thumb_url and "?" in thumb_url:
                 thumb_url = thumb_url.split("?")[0]
-        
+
         metadata = {
             "url": url,
             "is_playlist": False,
@@ -144,16 +144,11 @@ class MetadataService:
             return metadata
 
         cookie_file = cookie_service.get_cookie_file()
-        
+
         opts = {
             "quiet": True,
             "no_warnings": True,
             "extract_flat": True,
-            "extractor_args": {
-                "youtube": {
-                    "player_client": ["web", "android", "tv"]
-                }
-            }
         }
         if cookie_file:
             opts["cookiefile"] = cookie_file
@@ -165,7 +160,7 @@ class MetadataService:
                     raise Exception("No se pudo obtener información del enlace.")
 
                 is_playlist = info.get("_type") == "playlist" or "entries" in info
-                
+
                 metadata = {
                     "url": url,
                     "is_playlist": is_playlist,
@@ -187,7 +182,7 @@ class MetadataService:
                     first_entry = info["entries"][0]
                     if first_entry:
                         thumb_url = first_entry.get("thumbnail")
-                        
+
                 metadata["thumbnail_url"] = thumb_url
 
                 if thumb_url:
@@ -204,7 +199,7 @@ class MetadataService:
                 if is_playlist:
                     entries = info.get("entries", [])
                     metadata["track_count"] = len(entries)
-                    
+
                     total_dur = 0
                     track_urls = []
                     for entry in entries:
@@ -215,7 +210,7 @@ class MetadataService:
                                 entry_url = f"https://www.youtube.com/watch?v={entry['id']}"
                             if entry_url:
                                 track_urls.append((entry_url, entry.get("title", "Video")))
-                                
+
                     metadata["duration"] = total_dur
                     metadata["entries"] = track_urls
                     metadata["estimated_size_mb"] = (total_dur * 40000) / (1024 * 1024)

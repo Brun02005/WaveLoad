@@ -30,13 +30,14 @@ class Icons:
     """Nombres de iconos. Son claves de ``_PATHS``, no glifos."""
 
     # Navegación
-    APP_LOGO = "logo"
     DOWNLOAD = "download"
     LIBRARY = "library"
     GRAPH = "graph"
     COLLECTIONS = "layers"
     SETTINGS = "sliders"
     SEARCH = "search"
+    DISCOVER = "compass"
+    CONSOLE = "decks"
     IMPORT = "folder-in"
 
     # Acciones
@@ -108,7 +109,6 @@ _FOLDER = (
 # El cuerpo de cada SVG. Heredan stroke, ancho y extremos del <svg> raíz; los
 # que llevan relleno lo piden con fill="currentColor".
 _PATHS: dict[str, str] = {
-    "logo": '<path stroke-width="2.2" d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/>',
     "download": '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
     "library": '<path d="M4 4v16M8 8v12M12 6v14M16 6l4 14"/>',
     "graph": (
@@ -122,6 +122,12 @@ _PATHS: dict[str, str] = {
         '<circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/>'
     ),
     "search": '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.4-4.4"/>',
+    "compass": '<circle cx="12" cy="12" r="8.5"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
+    "decks": (
+        '<circle cx="7" cy="9" r="4"/><circle cx="17" cy="9" r="4"/>'
+        '<circle cx="7" cy="9" r="1"/><circle cx="17" cy="9" r="1"/>'
+        '<path d="M4 18h16M13 16v4"/>'
+    ),
     "folder": _FOLDER,
     "folder-in": _FOLDER + '<path d="M12 11v5M9.5 13.5l2.5 2.5 2.5-2.5"/>',
     "stop": '<rect x="6" y="6" width="12" height="12" rx="2"/>',

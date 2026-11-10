@@ -17,7 +17,7 @@ from PySide6.QtGui import QPainter, QColor, QFont, QFontMetrics
 
 from ui.theme.colors import (
     SURFACE_1, SURFACE_3, SURFACE_4, TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED,
-    BORDER_SUBTLE, BORDER_DEFAULT, ACCENT, PRIMARY_ORANGE,
+    BORDER_SUBTLE, BORDER_DEFAULT, ACCENT, PRIMARY_ORANGE, PRIMARY_RED, STATUS_VALID,
 )
 from ui.theme.typography import (
     FONT_FAMILY_PRIMARY, FONT_SIZE_BASE, FONT_SIZE_SM, tabular,
@@ -33,11 +33,12 @@ COL_GENRE = 3
 COL_BPM = 4
 COL_KEY = 5
 COL_ENERGY = 6
-COL_DURATION = 7
-COL_DATE = 8
+COL_QUALITY = 7
+COL_DURATION = 8
+COL_DATE = 9
 
 HEADERS = [
-    "", "Título", "Artista", "Género", "BPM", "Tono", "Energía", "Tiempo", "Añadido"
+    "", "Título", "Artista", "Género", "BPM", "Tono", "Energía", "Calidad", "Tiempo", "Añadido"
 ]
 
 # --- Columnas adaptables ------------------------------------------------------
@@ -49,7 +50,7 @@ HEADERS = [
 
 # Columnas de ancho fijo (números y chips): siempre miden lo mismo.
 FIXED_WIDTHS = {
-    COL_ARTWORK: 48, COL_BPM: 56, COL_KEY: 60, COL_ENERGY: 68,
+    COL_ARTWORK: 48, COL_BPM: 56, COL_KEY: 60, COL_ENERGY: 68, COL_QUALITY: 72,
     COL_DURATION: 64, COL_DATE: 92,
 }
 # Columnas de texto: (peso en el reparto del sobrante, ancho mínimo legible).
@@ -59,7 +60,7 @@ FLEX_COLUMNS = {
     COL_GENRE: (0.2, 110),
 }
 # Qué se oculta primero cuando no entra todo.
-HIDE_ORDER = (COL_DATE, COL_GENRE, COL_ENERGY, COL_ARTWORK, COL_DURATION, COL_KEY)
+HIDE_ORDER = (COL_DATE, COL_GENRE, COL_ENERGY, COL_QUALITY, COL_ARTWORK, COL_DURATION, COL_KEY)
 
 
 def fit_columns(available: int, has_genres: bool = True) -> dict:
@@ -120,6 +121,13 @@ def camelot_qcolors(code: str):
     return bg, fg
 
 
+_QUALITY_STYLE = {
+    "high": (STATUS_VALID, "Alta"),
+    "medium": (PRIMARY_ORANGE, "Media"),
+    "low": (PRIMARY_RED, "Baja"),
+}
+
+
 class LibraryTableModel(QAbstractTableModel):
     """
     High-performance data model for the Library Workspace.
@@ -138,6 +146,11 @@ class LibraryTableModel(QAbstractTableModel):
         if parent.isValid():
             return 0
         return len(self._tracks)
+
+    def flags(self, index: QModelIndex):
+        flags = super().flags(index)
+        # Sólo arrastra la tabla que lo pide (setDragEnabled); ésta es la Consola.
+        return flags | Qt.ItemIsDragEnabled if index.isValid() else flags
 
     def columnCount(self, parent=QModelIndex()) -> int:
         return len(HEADERS)
@@ -163,6 +176,10 @@ class LibraryTableModel(QAbstractTableModel):
                 return track.get("artist")
             if col == COL_GENRE and track.get("genre") not in (None, "—"):
                 return track.get("genre")
+            if col == COL_QUALITY and track.get("quality_level"):
+                return (f"{track.get('quality')}\n"
+                        "Un audio con calidad de club llega a 19-20 kHz. Es la medida "
+                        "real del audio, no la que declara el archivo.")
             return None
 
         if role == Qt.DisplayRole:
@@ -181,6 +198,10 @@ class LibraryTableModel(QAbstractTableModel):
                 # Painted as bars by the delegate; expose the number for sorting.
                 energy = track.get("energy")
                 return energy if energy is not None else -1
+            elif col == COL_QUALITY:
+                # El delegate dibuja el nivel; el corte sirve para ordenar.
+                cutoff = track.get("quality_cutoff")
+                return cutoff if cutoff is not None else -1
             elif col == COL_DURATION:
                 dur = track.get("duration")
                 if dur:
@@ -232,6 +253,9 @@ class LibraryTableModel(QAbstractTableModel):
 
     def has_genres(self) -> bool:
         return any(t.get("genre") not in (None, "", "—") for t in self._tracks)
+
+    def low_quality_count(self) -> int:
+        return sum(1 for t in self._tracks if t.get("quality_level") == "low")
 
     def missing_count(self) -> int:
         return sum(1 for t in self._tracks if t.get("missing"))
@@ -317,6 +341,8 @@ class LibraryTableDelegate(QStyledItemDelegate):
                     self._paint_key_chip(painter, option, track)
                 elif col == COL_ENERGY:
                     self._paint_energy(painter, option, track)
+                elif col == COL_QUALITY:
+                    self._paint_quality(painter, option, track)
                 else:
                     self._paint_text(painter, option, index, col)
             except Exception as e:
@@ -379,6 +405,20 @@ class LibraryTableDelegate(QStyledItemDelegate):
         painter.setFont(self._chip_font)
         painter.drawText(chip, Qt.AlignCenter, code)
 
+    def _paint_quality(self, painter: QPainter, option: QStyleOptionViewItem, track: dict):
+        """Un punto de color y el nivel: se lee de un vistazo bajando por la lista."""
+        nivel = track.get("quality_level")
+        if not nivel:
+            return
+        color, texto = _QUALITY_STYLE[nivel]
+        rect = option.rect
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(color))
+        painter.drawEllipse(QRect(rect.x() + 10, rect.center().y() - 3, 7, 7))
+        painter.setPen(QColor(TEXT_SECONDARY))
+        painter.setFont(option.font)
+        painter.drawText(rect.adjusted(23, 0, 0, 0), Qt.AlignLeft | Qt.AlignVCenter, texto)
+
     def _paint_energy(self, painter: QPainter, option: QStyleOptionViewItem, track: dict):
         """Paints energy (1..10) as five ascending bars."""
         energy = track.get("energy")
@@ -393,7 +433,9 @@ class LibraryTableDelegate(QStyledItemDelegate):
         for i in range(5):
             bar_h = 5 + i * 2
             r = QRect(x0 + i * (bar_w + gap), base_y - bar_h, bar_w, bar_h)
-            painter.setBrush(QColor(ACCENT) if i < filled else QColor(BORDER_DEFAULT))
+            # Crema, no acento: son datos y se repiten en cada fila. En lima, la
+            # columna entera le gana a la acción principal de la pantalla.
+            painter.setBrush(QColor(TEXT_SECONDARY) if i < filled else QColor(BORDER_DEFAULT))
             painter.drawRoundedRect(r, 1, 1)
 
     def sizeHint(self, option: QStyleOptionViewItem, index: QModelIndex) -> QSize:

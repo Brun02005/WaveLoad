@@ -34,8 +34,21 @@ def _rekordbox_location(path: str) -> str:
     return "file://localhost" + quote(p, safe="/:")   # rekordbox keeps the drive ':'
 
 
-def build_rekordbox_xml(steps: List, name: str = "WaveLoad Set") -> str:
-    """rekordbox XML with a COLLECTION and a single ordered PLAYLIST node."""
+def _position_marks(cues) -> str:
+    """Num es el botón del hot cue (0 a 7) o -1 si es una memoria."""
+    return "".join(
+        f'\n      <POSITION_MARK Name={_sx.quoteattr(cue.label)} Type="0" Start="{cue.position:.3f}" '
+        f'Num="{cue.slot if cue.slot is not None else -1}"/>'
+        for cue in cues
+    )
+
+
+def build_rekordbox_xml(steps: List, name: str = "WaveLoad Set", cues: dict = None) -> str:
+    """rekordbox XML with a COLLECTION and a single ordered PLAYLIST node.
+
+    ``cues`` es ``{id de pista: [Cue]}``: viajan como POSITION_MARK.
+    """
+    cues = cues or {}
     tracks_xml = []
     refs_xml = []
     for i, s in enumerate(steps, start=1):
@@ -49,6 +62,7 @@ def build_rekordbox_xml(steps: List, name: str = "WaveLoad Set") -> str:
         except (ValueError, TypeError):
             avg_bpm = "0.00"
         dur = int(t.get("duration") or 0)
+        marks = _position_marks(cues.get(str(t.get("id")), []))
         tracks_xml.append(
             f'    <TRACK TrackID="{i}" '
             f'Name={_sx.quoteattr(t.get("title") or "")} '
@@ -56,7 +70,8 @@ def build_rekordbox_xml(steps: List, name: str = "WaveLoad Set") -> str:
             f'TotalTime="{dur}" '
             f'AverageBpm="{avg_bpm}" '
             f'Tonality={_sx.quoteattr(key)} '
-            f'Location={_sx.quoteattr(_rekordbox_location(t.get("path") or ""))}/>'
+            f'Location={_sx.quoteattr(_rekordbox_location(t.get("path") or ""))}'
+            + (f'>{marks}\n    </TRACK>' if marks else '/>')
         )
         refs_xml.append(f'      <TRACK Key="{i}"/>')
 

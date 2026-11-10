@@ -120,3 +120,32 @@ def test_the_worker_emits_global_indices(monkeypatch, tmp_path):
     worker.signals.item_validated.connect(lambda i, *_: indices.append(i))
     worker.run()
     assert indices == [5, 6]
+
+
+def test_the_second_batch_of_a_session_starts_counting_from_zero(manager, monkeypatch):
+    """Si no, sus índices no son los de las tarjetas: quedan congeladas."""
+    m, _ = manager
+    monkeypatch.setattr(m.thread_pool, "start", lambda worker: None)
+    m.start(["https://a/1", "https://a/2"], Path("."), False)
+    assert m._url_to_index == {"https://a/1": 0, "https://a/2": 1}
+    m._on_scheduler_batch_finished()
+    m.start(["https://a/3"], Path("."), False)
+    assert m._url_to_index == {"https://a/3": 0}
+    assert m._total_batch == 1 and m._completed_in_batch == 0
+
+
+def _spy_on_cookies(monkeypatch, tmp_path, use_cookies):
+    pedidos = []
+    monkeypatch.setattr(MetadataService, "extract_metadata",
+                        classmethod(lambda cls, url: {"title": "T", "url": url}))
+    monkeypatch.setattr("core.download_manager.cookie_service.initialize_session", pedidos.append)
+    BatchValidationWorker(["https://a/1"], Path(tmp_path), use_cookies=use_cookies).run()
+    return pedidos
+
+
+def test_validating_does_not_touch_the_browser_with_cookies_off(monkeypatch, tmp_path):
+    assert _spy_on_cookies(monkeypatch, tmp_path, False) == []
+
+
+def test_validating_starts_the_cookie_session_with_cookies_on(monkeypatch, tmp_path):
+    assert _spy_on_cookies(monkeypatch, tmp_path, True) == ["https://a/1"]

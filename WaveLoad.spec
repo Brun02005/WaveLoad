@@ -31,7 +31,6 @@ _ffmpeg = _find_binary("ffmpeg")
 _ffprobe = _find_binary("ffprobe")
 
 datas = [
-    ('ui/waveload_icon.png', 'ui'),
     ('waveload_icon.ico', '.'),
     # Inter (SIL OFL): la interfaz se diseñó con ella; sin el archivo cae a
     # Segoe UI y cambian todas las medidas. La licencia viaja con la fuente.
@@ -52,7 +51,7 @@ hiddenimports = [
 # their own official hooks, so collecting them here too is redundant and was
 # heavy enough to OOM the analysis. sklearn is NOT needed (librosa only imports
 # it lazily in functions we don't call).
-for _pkg in ('librosa', 'soundfile', 'audioread', 'soxr', 'lazy_loader',
+for _pkg in ('librosa', 'soundfile', 'soxr', 'lazy_loader',
              'pooch', 'joblib', 'msgpack', 'numba', 'llvmlite'):
     _d, _b, _h = collect_all(_pkg)
     datas += _d

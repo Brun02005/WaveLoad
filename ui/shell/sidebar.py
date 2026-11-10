@@ -7,18 +7,25 @@ Left navigation sidebar for WaveLoad.
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QLabel, QHBoxLayout
 from PySide6.QtCore import Qt, Signal
 
-from ui.theme.colors import ACCENT
+from ui.theme.brand import logo_pixmap
 from ui.theme.spacing import SIDEBAR_WIDTH
-from ui.theme.icons import Icons, pixmap
+from ui.theme.icons import Icons
 from ui.components.buttons import WLNavButton, WLSecondaryButton
+
+# Alto del logo: con esto la palabra llega a unos 13 px de altura de mayúscula,
+# lo mínimo para que las A sin travesaño se sigan leyendo. Con el ™ mide 178 px
+# de ancho, y a la sidebar le quedan 196.
+LOGO_HEIGHT = 26
 
 
 # Orden del flujo de trabajo: conseguir música, ordenarla, filtrarla, armar.
 NAV_ITEMS = (
     ("downloads", "Descargas", Icons.DOWNLOAD),
+    ("discover", "Descubrir", Icons.DISCOVER),
     ("library", "Librería", Icons.LIBRARY),
     ("collections", "Colecciones", Icons.COLLECTIONS),
     ("graph", "Grafo y sets", Icons.GRAPH),
+    ("console", "Consola", Icons.CONSOLE),
 )
 
 NAV_TITLES = {key: label for key, label, _ in NAV_ITEMS} | {"settings": "Ajustes"}
@@ -46,13 +53,10 @@ class Sidebar(QWidget):
         brand = QWidget()
         brand.setFixedHeight(56)
         brand_row = QHBoxLayout(brand)
-        brand_row.setContentsMargins(10, 0, 0, 0)
-        brand_row.setSpacing(10)
-        mark = QLabel()
-        mark.setPixmap(pixmap(Icons.APP_LOGO, 22, ACCENT))
-        self.logo_label = QLabel("WaveLoad")
-        self.logo_label.setObjectName("wl_logoLabel")
-        brand_row.addWidget(mark)
+        brand_row.setContentsMargins(12, 0, 0, 0)
+        self.logo_label = QLabel()
+        self.logo_label.setPixmap(logo_pixmap(LOGO_HEIGHT))
+        self.logo_label.setAccessibleName("WaveLoad")
         brand_row.addWidget(self.logo_label)
         brand_row.addStretch()
         layout.addWidget(brand)

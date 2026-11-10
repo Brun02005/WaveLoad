@@ -1,2 +1,4 @@
 -r requirements.txt
 pytest
+# Para armar el .exe (WaveLoad.spec)
+pyinstaller==6.22.3

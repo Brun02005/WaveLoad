@@ -13,6 +13,7 @@ from typing import Optional
 import yt_dlp
 
 from domain.exceptions import UnsupportedFormatError
+from core.audio_formats import YTDLP_AUDIO_FORMAT
 from services.cookie_service import cookie_service
 
 logger = logging.getLogger(__name__)
@@ -27,12 +28,7 @@ class StreamResolverService:
             "quiet": True,
             "no_warnings": True,
             "noplaylist": True,
-            "format": "bestaudio/best",
-            "extractor_args": {
-                "youtube": {
-                    "player_client": ["web", "android", "tv"],
-                }
-            },
+            "format": YTDLP_AUDIO_FORMAT,
         }
         if cookie_file:
             opts["cookiefile"] = cookie_file
@@ -49,9 +45,13 @@ class StreamResolverService:
                         raise UnsupportedFormatError("Empty playlist.")
 
                 formats: list = info.get("formats", [])
-                audio_formats = [
-                    f for f in formats if f.get("vcodec") == "none" and f.get("url")
-                ] or [f for f in formats if f.get("url")]
+                # acodec además de vcodec: las "storyboards" (miniaturas del video)
+                # también dicen vcodec "none" y no tienen audio.
+                con_audio = [
+                    f for f in formats
+                    if f.get("url") and f.get("acodec") not in (None, "none")
+                ]
+                audio_formats = [f for f in con_audio if f.get("vcodec") == "none"] or con_audio
 
                 if not audio_formats:
                     direct_url: Optional[str] = info.get("url")

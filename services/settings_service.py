@@ -63,6 +63,13 @@ class SettingsService(QObject):
         self.settings.setValue("audio_quality", quality)
         self.setting_changed.emit("audio_quality", quality)
 
+    def get_audio_format(self) -> str:
+        return self.settings.value("audio_format", "mp3")
+
+    def set_audio_format(self, audio_format: str):
+        self.settings.setValue("audio_format", audio_format)
+        self.setting_changed.emit("audio_format", audio_format)
+
     def get_use_cookies(self) -> bool:
         # Defaults to True
         return self.settings.value("use_browser_auth", "true") == "true"
@@ -71,6 +78,13 @@ class SettingsService(QObject):
         val = "true" if enabled else "false"
         self.settings.setValue("use_browser_auth", val)
         self.setting_changed.emit("use_browser_auth", enabled)
+
+    def get_auto_cues_on_load(self) -> bool:
+        """En la Consola, marcar los cues automáticos de un tema que no tiene ninguno."""
+        return self.settings.value("console/auto_cues_on_load", False, type=bool)
+
+    def set_auto_cues_on_load(self, enabled: bool):
+        self.settings.setValue("console/auto_cues_on_load", bool(enabled))
 
     def get_auto_open_folder(self) -> bool:
         # Defaults to True

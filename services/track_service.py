@@ -3,7 +3,7 @@ import uuid
 from pathlib import Path
 
 from core.event_bus import event_bus, TrackDownloadedEvent, TrackCreatedEvent
-from domain.track import Track, TrackAsset, AssetType
+from domain.track import Track, TrackAsset, AssetType, audio_type_for
 from domain.repositories.track_repository import TrackRepository
 from storage.sqlite_track_repository import SqliteTrackRepository
 
@@ -28,17 +28,19 @@ class TrackService:
         Creates a new Track and its primary audio asset, then persists it.
         """
         logger.info(f"TrackService processing downloaded track: {event.title}")
-        
+
         try:
             # Check for duplicate path before attempting to save
             if self.repository.exists_by_path(event.final_mp3_path):
                 logger.warning(f"Track already exists in repository, skipping: {event.final_mp3_path}")
                 return
-                
+
+            from services.metadata_cleanup_service import propose  # noqa: PLC0415
+            names = propose("", event.title or "", event.uploader or "")
             track = Track(
                 id=uuid.uuid4(),
-                title=event.title,
-                artist=event.uploader,
+                title=names.new_title or event.title,
+                artist=names.new_artist or event.uploader,
                 duration=event.duration,
                 source_platform="youtube",
                 source_url=event.item_id
@@ -49,7 +51,7 @@ class TrackService:
             mp3_asset = TrackAsset(
                 id=uuid.uuid4(),
                 track_id=track.id,
-                asset_type=AssetType.AUDIO_MP3,
+                asset_type=audio_type_for(event.final_mp3_path),
                 file_path=Path(event.final_mp3_path)
             )
             track.add_asset(mp3_asset)

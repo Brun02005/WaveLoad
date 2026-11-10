@@ -23,7 +23,7 @@ from ui.mappers.tag_labels import (
     EDITABLE_NAMESPACES, NAMESPACE_HINTS, NAMESPACE_TITLES, SUGGESTIONS, tag_label,
 )
 from ui.theme.colors import (
-    ACCENT, ACCENT_SOFT, BORDER_DEFAULT, BORDER_SUBTLE, SURFACE_2, SURFACE_3,
+    ACCENT, ACCENT_LINE, ACCENT_SOFT, BORDER_DEFAULT, BORDER_SUBTLE, SURFACE_2, SURFACE_3,
     SURFACE_4, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
 )
 from ui.theme.icons import Icons, icon
@@ -56,7 +56,7 @@ class _Chip(QPushButton):
             "la cruz la saca de todas." if parcial else "Clic en la cruz para quitarla"
         )
         fondo = SURFACE_3 if parcial else ACCENT_SOFT
-        borde = BORDER_DEFAULT if parcial else "rgba(22, 190, 198, 0.35)"
+        borde = BORDER_DEFAULT if parcial else ACCENT_LINE
         self.setStyleSheet(
             f"QPushButton {{ background-color: {fondo}; border: 1px solid {borde};"
             f" border-radius: 13px; padding: 4px 10px; color: {TEXT_PRIMARY}; }}"

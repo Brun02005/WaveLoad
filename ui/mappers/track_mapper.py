@@ -7,9 +7,29 @@ ViewModel-compatible formats optimized for Qt rendering.
 """
 
 from typing import Dict, Any, List
-from domain.tags import NS_GENRE
+from domain.tags import NS_GENRE, NS_QUALITY
+from services.tagging_service import quality_level
 from domain.track import Track
 from ui.mappers.tag_labels import tag_label
+
+def quality_text(cutoff_hz) -> str:
+    """"Baja · agudos hasta 15,8 kHz", o "—" si todavía no se midió."""
+    nivel = quality_level(cutoff_hz)
+    if nivel is None:
+        return "—"
+    khz = f"{cutoff_hz / 1000:.1f}".replace(".", ",")
+    return f"{tag_label(NS_QUALITY, nivel)} · agudos hasta {khz} kHz"
+
+
+def improvable(rows: list) -> list:
+    """Las filas que vale la pena volver a descargar: tienen enlace y su calidad
+    medida no es alta, o se les perdió el archivo."""
+    return [
+        row for row in rows
+        if str(row.get("source_url") or "").startswith("http")
+        and (row.get("quality_level") in ("low", "medium") or row.get("missing"))
+    ]
+
 
 class TrackPresentationMapper:
     """
@@ -54,12 +74,8 @@ class TrackPresentationMapper:
         missing = True
 
         for asset in track.assets:
-            if "MP3" in asset.asset_type.name:
-                formats.append("MP3")
-            elif "WAV" in asset.asset_type.name:
-                formats.append("WAV")
-            elif "FLAC" in asset.asset_type.name:
-                formats.append("FLAC")
+            if asset.asset_type.name.startswith("AUDIO_"):
+                formats.append(asset.asset_type.name.removeprefix("AUDIO_"))
 
             # Absolute path of the (first) audio asset — needed for exporting.
             if asset.asset_type.name.startswith("AUDIO") and not file_path:
@@ -73,14 +89,14 @@ class TrackPresentationMapper:
                     filesize = f"{size_bytes / (1024 * 1024):.1f} MB"
                 except Exception:
                     pass
-                
+
                 # Get the name of the directory containing the file
                 folder = asset.file_path.parent.name
-        
+
         # Simple string for format column
         format_str = ", ".join(set(formats)) if formats else "—"
-        
-        # We assume the library tracks are fully processed and ready, 
+
+        # We assume the library tracks are fully processed and ready,
         # unless they have some error state. For now, "Ready" is default.
         status = "Disponible"
 
@@ -104,16 +120,20 @@ class TrackPresentationMapper:
             "key": track.key_camelot or "—",
             "energy": int(track.energy) if track.energy is not None else None,
             "duration": track.duration, # Raw int for sorting
-            "quality": "—",             # Placeholder for future extraction
+            # La medida en el audio, no la que declara el archivo.
+            "quality": quality_text(track.spectral_cutoff),
+            "quality_level": quality_level(track.spectral_cutoff),
+            "quality_cutoff": track.spectral_cutoff,
             "format": format_str,
             "folder": folder,
             "path": file_path,
+            "source_url": track.source_url,
             "date_added": track.created_at.strftime("%Y-%m-%d"),
             "status": "Archivo no encontrado" if missing else status,
             # El archivo ya no está donde la librería lo espera (borrado o
             # movido): la tabla lo marca y el menú ofrece ubicarlo o quitarlo.
             "missing": missing,
-            
+
             # Additional context panel fields
             "bitrate": "—",             # Needs mutagen extraction in future
             "samplerate": "—",          # Needs mutagen extraction in future

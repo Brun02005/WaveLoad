@@ -38,7 +38,7 @@ class DatabaseManager:
     Manages the new library database connection and schema preparation
     for the Track domain and V5 AI modules.
     """
-    
+
     def __init__(self, db_path: Path = LIBRARY_DB_PATH):
         self.db_path = db_path
         self._initialize_schema()
@@ -114,7 +114,7 @@ class DatabaseManager:
             FOREIGN KEY (track_id_b) REFERENCES tracks (id) ON DELETE CASCADE
         );
         """
-        
+
         try:
             with self.get_connection() as conn:
                 conn.executescript(schema_sql)
@@ -134,6 +134,9 @@ class DatabaseManager:
                 self._migrate_source_metadata_columns(conn)
                 self._migrate_deduplicate_and_unique_constraint(conn)
                 self._migrate_collections_schema(conn)
+                self._migrate_spectral_cutoff(conn)
+                self._migrate_track_cues(conn)
+                self._migrate_energy_features(conn)
                 conn.commit()
                 logger.info("Database migrations completed successfully.")
         except Exception as e:
@@ -143,14 +146,14 @@ class DatabaseManager:
     def _migrate_source_metadata_columns(self, conn: sqlite3.Connection):
         """Migration: Add source_* columns to tracks table for Collection preparation."""
         existing_columns = {row[1] for row in conn.execute("PRAGMA table_info(tracks)").fetchall()}
-        
+
         new_columns = [
             ("source_platform", "TEXT"),
             ("source_playlist_name", "TEXT"),
             ("source_playlist_id", "TEXT"),
             ("source_url", "TEXT"),
         ]
-        
+
         for col_name, col_type in new_columns:
             if col_name not in existing_columns:
                 conn.execute(f"ALTER TABLE tracks ADD COLUMN {col_name} {col_type}")
@@ -163,46 +166,85 @@ class DatabaseManager:
             "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='track_assets'"
         ).fetchall()
         index_names = {row[0] for row in indexes}
-        
+
         if "idx_track_assets_file_path_unique" in index_names:
             return  # Already migrated
-        
+
         # Count duplicates before cleanup
         dup_count = conn.execute(
             "SELECT COUNT(*) FROM (SELECT file_path FROM track_assets GROUP BY file_path HAVING COUNT(*) > 1)"
         ).fetchone()[0]
-        
+
         if dup_count > 0:
             logger.info(f"Migration: Found {dup_count} duplicate file_paths. Deduplicating...")
-            
+
             # For each duplicate file_path group, keep the asset with the smallest rowid
             # (earliest inserted). Delete the rest.
             conn.execute("""
-                DELETE FROM track_assets 
+                DELETE FROM track_assets
                 WHERE rowid NOT IN (
                     SELECT MIN(rowid) FROM track_assets GROUP BY file_path
                 )
             """)
-            
+
             # Remove orphaned tracks (tracks that no longer have any assets)
             orphan_count = conn.execute("""
-                SELECT COUNT(*) FROM tracks 
+                SELECT COUNT(*) FROM tracks
                 WHERE id NOT IN (SELECT DISTINCT track_id FROM track_assets)
             """).fetchone()[0]
-            
+
             conn.execute("""
-                DELETE FROM tracks 
+                DELETE FROM tracks
                 WHERE id NOT IN (SELECT DISTINCT track_id FROM track_assets)
             """)
-            
+
             logger.info(f"Migration: Removed {dup_count} duplicate assets and {orphan_count} orphaned tracks.")
-        
+
         # Now add the UNIQUE index to prevent future duplicates at the database level
         conn.execute(
             "CREATE UNIQUE INDEX idx_track_assets_file_path_unique ON track_assets(file_path)"
         )
         logger.info("Migration: Added UNIQUE index on track_assets.file_path.")
 
+
+    def _migrate_spectral_cutoff(self, conn: sqlite3.Connection):
+        """Migration: columna con el corte de agudos medido (calidad real)."""
+        existing = {row[1] for row in conn.execute("PRAGMA table_info(track_analysis)").fetchall()}
+        if "spectral_cutoff_hz" not in existing:
+            conn.execute("ALTER TABLE track_analysis ADD COLUMN spectral_cutoff_hz REAL")
+            logger.info("Migration: Added column 'spectral_cutoff_hz' to track_analysis.")
+
+    def _migrate_energy_features(self, conn: sqlite3.Connection):
+        """Migration: las medidas crudas de la energía, para recalibrarla sin re-analizar."""
+        existing = {row[1] for row in conn.execute("PRAGMA table_info(track_analysis)").fetchall()}
+        for column in ("energy_rms_db", "energy_onset_rate", "energy_brightness"):
+            if column not in existing:
+                conn.execute(f"ALTER TABLE track_analysis ADD COLUMN {column} REAL")
+
+    def _migrate_track_cues(self, conn: sqlite3.Connection):
+        """Migration: hot cues y memorias. Sólo agrega una tabla; borrar un track se
+        lleva sus cues. ``slot`` es NULL en las memorias, y SQLite no toma dos NULL como
+        repetidos: entran todas las que hagan falta."""
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS track_cues (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                track_id TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                slot INTEGER,
+                position REAL NOT NULL,
+                created_at TEXT NOT NULL,
+                UNIQUE (track_id, kind, slot),
+                FOREIGN KEY (track_id) REFERENCES tracks (id) ON DELETE CASCADE
+            )
+            """
+        )
+        # Las primeras bases se crearon sin estas dos columnas.
+        existing = {row[1] for row in conn.execute("PRAGMA table_info(track_cues)").fetchall()}
+        if "label" not in existing:
+            conn.execute("ALTER TABLE track_cues ADD COLUMN label TEXT NOT NULL DEFAULT ''")
+        if "origin" not in existing:
+            conn.execute("ALTER TABLE track_cues ADD COLUMN origin TEXT NOT NULL DEFAULT 'manual'")
 
     def _migrate_collections_schema(self, conn: sqlite3.Connection):
         """Migration: create the Collections engine schema (tags + queries).

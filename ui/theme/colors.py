@@ -1,172 +1,213 @@
 """
 ui/theme/colors.py
 ==================
-WaveLoad 5 Design System — Color Palette
+WaveLoad Design System — Paleta
 
-Every color used in the application is defined here as a named constant.
-No hex code should ever appear in component files or stylesheets directly.
+Sale del logo: negro de fondo, crema como color dominante y lima como chispa.
+En el logo el lima ocupa una fracción de la marca y por eso se nota, y esa
+proporción es la regla de la interfaz:
 
-Usage:
-    from ui.theme.colors import PRIMARY_GREEN, SURFACE_BASE
+- **Lima (ACCENT):** la acción principal, lo activo, lo que suena, el progreso y
+  el foco. Una o dos cosas por pantalla, nunca datos que se repiten por fila.
+- **Crema (TEXT_PRIMARY):** texto y datos. Lo que tiene que destacarse sin
+  competir con la acción principal va en crema, no en lima.
+- **Negros cálidos (SURFACE_*):** los grises fríos azulados se ven sucios al lado
+  del crema.
+
+Todo color de la aplicación se define acá como una constante con nombre: ningún
+hex ni rgba aparece en componentes ni hojas de estilo (lo verifica
+``tests/test_brand.py``). Los translúcidos se derivan con ``with_alpha``, así no
+pueden quedar desfasados del color del que salen.
+
+Uso:
+    from ui.theme.colors import ACCENT, SURFACE_BASE
 """
 
 
+def with_alpha(hex_color: str, alpha: float) -> str:
+    """``#RRGGBB`` a ``rgba(r, g, b, a)`` para QSS."""
+    value = hex_color.lstrip("#")
+    r, g, b = (int(value[i:i + 2], 16) for i in (0, 2, 4))
+    return f"rgba({r}, {g}, {b}, {alpha})"
+
+
 # ---------------------------------------------------------------------------
-# Brand / Accent Colors
+# Marca (medidos del logo original)
 # ---------------------------------------------------------------------------
-# The primary accent moved from an electric neon green to a refined teal/cyan
-# for a more professional "audio studio" feel. Reserve it for primary actions,
-# active navigation, and focus — not decorative fills.
 
-ACCENT = "#16BEC6"
-"""Primary accent (teal/cyan) — primary actions, active nav, focus."""
+BRAND_BLACK = "#000000"
+BRAND_CREAM = "#F4EDE1"
+BRAND_LIME = "#C3F822"
 
-ACCENT_HOVER = "#3CCDD3"
-"""Hover state for accent interactive elements."""
+# El rectángulo pálido del logo, de izquierda a derecha: arriba y abajo de la
+# línea donde arranca el bloque inferior. Sólo lo usa ``brand.py``.
+BRAND_PALE_UPPER = ("#E8F5B6", "#D6F678")
+BRAND_PALE_LOWER = ("#EBF5BD", "#E1F3A2")
 
-ACCENT_MUTED = "#0E2A2D"
-"""Muted accent background — active-nav pill, disabled primary button."""
 
-ACCENT_SOFT = "rgba(22, 190, 198, 0.12)"
-"""Fondo translúcido de acento (QSS): navegación activa, selección."""
+# ---------------------------------------------------------------------------
+# Acento
+# ---------------------------------------------------------------------------
 
-ACCENT_LINE = "rgba(22, 190, 198, 0.45)"
+ACCENT = BRAND_LIME
+"""Acción principal, navegación activa, progreso, foco."""
+
+ACCENT_HOVER = "#D3FB5C"
+"""Hover de los elementos con acento."""
+
+ACCENT_MUTED = "#2A350A"
+"""Fondo oscuro de acento: selección de texto, nodo marcado."""
+
+ACCENT_SOFT = with_alpha(ACCENT, 0.12)
+"""Fondo translúcido de acento (QSS): navegación activa, chips."""
+
+ACCENT_LINE = with_alpha(ACCENT, 0.45)
 """Borde de acento suave (QSS): foco de campos."""
 
-# Backward-compatible aliases: existing components/styles import these names.
-# The value is now teal, not green.
-PRIMARY_GREEN = ACCENT
-PRIMARY_GREEN_HOVER = ACCENT_HOVER
-PRIMARY_GREEN_MUTED = ACCENT_MUTED
+CREAM_SOFT = with_alpha(BRAND_CREAM, 0.10)
+"""Fondo translúcido neutro (QSS): etiquetas que no son una acción."""
 
-PRIMARY_ORANGE = "#E8A13A"
-"""Processing, Queue, Background Operations, Metadata Analysis."""
+HOVER_SOFT = with_alpha(BRAND_CREAM, 0.04)
+"""Hover apenas visible (QSS): filas y resultados de búsqueda."""
 
-PRIMARY_ORANGE_HOVER = "#E08C3A"
-"""Hover state for orange interactive elements."""
+PRIMARY_ORANGE = "#EFA63C"
+"""Procesando, cola, operaciones en segundo plano, avisos."""
 
-PRIMARY_RED = "#F2545B"
-"""Errors, Failed Downloads, Destructive Actions, Critical Warnings."""
+PRIMARY_ORANGE_HOVER = "#E5942F"
+"""Hover de los elementos naranjas."""
 
-PRIMARY_RED_HOVER = "#E03E4E"
-"""Hover state for red interactive elements."""
+PRIMARY_RED = "#F5574A"
+"""Errores, descargas fallidas, acciones destructivas."""
 
-
-# ---------------------------------------------------------------------------
-# Surface Layers (Layered Dark Backgrounds)
-# ---------------------------------------------------------------------------
-# Ordered from deepest/darkest to most elevated/lightest.
-# Use these to create depth through elevation rather than flat black.
-
-SURFACE_BASE = "#0B0C0E"
-"""Deepest background — application window, behind all content."""
-
-SURFACE_1 = "#101113"
-"""Sidebar, bottom workspace, recessed areas."""
-
-SURFACE_2 = "#15161A"
-"""Main workspace background, primary content area."""
-
-SURFACE_3 = "#1C1E22"
-"""Cards, panels, elevated containers, input backgrounds."""
-
-SURFACE_4 = "#24272C"
-"""Hover states on cards, secondary elevated elements."""
-
-SURFACE_5 = "#2D3036"
-"""Highest elevation — tooltips, popovers, active dropdowns."""
+PRIMARY_RED_HOVER = "#E5453A"
+"""Hover de los elementos rojos."""
 
 
 # ---------------------------------------------------------------------------
-# Border Colors
+# Superficies (de la más profunda a la más elevada)
 # ---------------------------------------------------------------------------
 
-BORDER_SUBTLE = "#1D1F23"
-"""Barely-visible borders for section separation."""
+SURFACE_BASE = BRAND_BLACK
+"""El fondo más profundo: el mismo negro sobre el que está el logo."""
 
-BORDER_DEFAULT = "#272A2F"
-"""Standard borders on cards, inputs, panels."""
+SURFACE_1 = "#0A0A08"
+"""Sidebar, toolbar, zonas hundidas."""
 
-BORDER_STRONG = "#363A40"
-"""High-contrast borders for focus states, important separators."""
+SURFACE_2 = "#100F0D"
+"""Fondo principal del área de trabajo."""
 
-BORDER_FOCUS = PRIMARY_GREEN
-"""Border color for focused inputs and active elements."""
+SURFACE_3 = "#191815"
+"""Tarjetas, paneles, contenedores elevados."""
 
+SURFACE_4 = "#23221E"
+"""Hover de tarjetas, elementos secundarios elevados."""
 
-# ---------------------------------------------------------------------------
-# Text Colors
-# ---------------------------------------------------------------------------
-
-TEXT_PRIMARY = "#ECEDEF"
-"""Primary text — headings, body text, labels."""
-
-TEXT_SECONDARY = "#9CA2AA"
-"""Secondary text — descriptions, helper text, metadata."""
-
-TEXT_MUTED = "#6A7078"
-"""Muted text — placeholders, disabled labels, captions."""
-
-TEXT_INVERSE = "#0D0E10"
-"""Text on light/colored backgrounds (e.g. text on green buttons)."""
-
-TEXT_GREEN = PRIMARY_GREEN
-"""Green-colored text for success messages, active indicators."""
-
-TEXT_ORANGE = PRIMARY_ORANGE
-"""Orange-colored text for processing states, warnings."""
-
-TEXT_RED = PRIMARY_RED
-"""Red-colored text for errors, failed states."""
+SURFACE_5 = "#2E2D28"
+"""La mayor elevación: tooltips, popovers, desplegables activos."""
 
 
 # ---------------------------------------------------------------------------
-# Status / Indicator Colors
+# Bordes
 # ---------------------------------------------------------------------------
 
-STATUS_VALID = "#3FB97A"
-"""Validated, confirmed, ready state (LED indicators)."""
+BORDER_SUBTLE = "#1F1E1A"
+"""Bordes apenas visibles para separar secciones."""
 
-STATUS_DUPLICATE = "#E8A13A"
-"""Duplicate detected (LED indicators)."""
+BORDER_DEFAULT = "#2E2D28"
+"""Bordes estándar de tarjetas, campos y paneles."""
 
-STATUS_ERROR = "#F2545B"
-"""Error, invalid, failed (LED indicators)."""
+BORDER_STRONG = "#413F38"
+"""Bordes de alto contraste: hover, separadores importantes."""
 
-STATUS_PENDING = "#6C757D"
-"""Loading, pending, unresolved (LED indicators)."""
+BORDER_FOCUS = ACCENT
+"""Borde de campos con foco y elementos activos."""
+
+
+# ---------------------------------------------------------------------------
+# Texto
+# ---------------------------------------------------------------------------
+
+TEXT_PRIMARY = BRAND_CREAM
+"""Títulos, cuerpo de texto, etiquetas."""
+
+TEXT_SECONDARY = "#ADA79B"
+"""Descripciones, texto de ayuda, metadatos."""
+
+TEXT_MUTED = "#918C81"
+"""Placeholders, etiquetas deshabilitadas, leyendas."""
+
+TEXT_INVERSE = "#0A0A08"
+"""Texto sobre fondos claros o de acento."""
+
+
+# ---------------------------------------------------------------------------
+# Estados
+# ---------------------------------------------------------------------------
+
+STATUS_VALID = ACCENT
+"""Validado, listo. Es el mismo lima: un segundo verde al lado de la marca se
+lee como un error de color. Quien lo usa acompaña con icono o texto, así que el
+estado no depende sólo del color."""
+
+STATUS_DUPLICATE = PRIMARY_ORANGE
+"""Duplicado detectado."""
+
+STATUS_ERROR = PRIMARY_RED
+"""Error, inválido, fallido."""
+
+STATUS_PENDING = "#7D786D"
+"""Cargando, pendiente, sin resolver."""
 
 STATUS_INFO = "#5B8DEF"
-"""Informational, neutral highlights, links."""
+"""Informativo, resaltados neutros, enlaces."""
 
+WARNING_SOFT = with_alpha(PRIMARY_ORANGE, 0.08)
+"""Fondo translúcido de avisos (QSS)."""
 
-DANGER_SOFT = "rgba(242, 84, 91, 0.12)"
-"""Fondo translúcido para acciones destructivas en hover (QSS)."""
+DANGER_SOFT = with_alpha(PRIMARY_RED, 0.12)
+"""Fondo translúcido de acciones destructivas en hover (QSS)."""
 
-DANGER_LINE = "rgba(242, 84, 91, 0.40)"
+DANGER_LINE = with_alpha(PRIMARY_RED, 0.40)
 """Borde de acciones destructivas (QSS)."""
 
 
 # ---------------------------------------------------------------------------
-# Scrollbar Colors
+# Barras de scroll
 # ---------------------------------------------------------------------------
 
 SCROLLBAR_TRACK = SURFACE_BASE
-"""Scrollbar track background."""
+"""Fondo de la barra."""
 
-SCROLLBAR_HANDLE = "#2D3036"
-"""Scrollbar handle default."""
+SCROLLBAR_HANDLE = "#2E2D28"
+"""Control de la barra."""
 
-SCROLLBAR_HANDLE_HOVER = "#454A51"
-"""Scrollbar handle on hover."""
+SCROLLBAR_HANDLE_HOVER = "#4A4840"
+"""Control de la barra en hover."""
 
 
 # ---------------------------------------------------------------------------
-# Convenience Aliases
+# Grafo
 # ---------------------------------------------------------------------------
 
-# For backward-compatibility during incremental migration.
-# These map legacy color usage to the new system.
-NEON_GREEN = PRIMARY_GREEN
-DANGER_RED = PRIMARY_RED
-WARNING_ORANGE = PRIMARY_ORANGE
+HOT_CUE_COLORS = (
+    PRIMARY_ORANGE, PRIMARY_RED, STATUS_INFO, "#3FB97A",
+    "#C678DD", "#E5C07B", "#56B6C2", "#E06C9F",
+)
+"""Uno por hot cue, los ocho distintos entre sí. Cada cue conserva su color, así
+que son categorías: no siguen la regla del lima."""
+
+GRAPH_COMMUNITY_COLORS = (
+    "#E8DFCF", "#8C7CF0", "#E2724A", "#4CAF6E", "#E0A83A", "#D4537E",
+    "#5B8DEF", "#3FBFA0", "#B57BE0", "#E0574A", "#A89A82", "#4A9DE0",
+)
+"""Una por comunidad de pistas. Ninguna es lima ni se le parece: lima es el nodo
+seleccionado y la ruta del set, y tiene que distinguirse de cualquier comunidad."""
+
+GRAPH_EDGE_MID = "#7F9E22"
+"""Arista de compatibilidad buena (las muy buenas van en ACCENT)."""
+
+GRAPH_EDGE_LOW = "#56534B"
+"""Arista de compatibilidad regular."""
+
+GRAPH_EDGE_DIM = "#2E2D28"
+"""Arista atenuada: no pertenece a la selección."""

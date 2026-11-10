@@ -14,7 +14,7 @@ import subprocess
 import uuid
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QPoint, Qt, Signal
+from PySide6.QtCore import QObject, QPoint, Qt, QThreadPool, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QDialog, QFileDialog, QMenu, QMessageBox, QWidget
 
@@ -23,6 +23,19 @@ from ui.dialogs.tag_editor_dialog import TagEditorDialog
 from ui.mappers.tag_labels import EDITABLE_NAMESPACES, NAMESPACE_TITLES, SUGGESTIONS, tag_label
 
 from services.library_service import SUPPORTED_AUDIO
+from services.redownload_service import CANCELLED, FAILED, IMPROVED, NO_GAIN
+from ui.mappers.track_mapper import improvable
+from workers.redownload_worker import RedownloadWorker
+from workers.track_prep_worker import TrackPrepWorker
+from workers.conversion_worker import ConversionWorker
+
+# Los formatos que se ofrecen, con para qué sirve cada uno.
+CONVERT_CHOICES = (
+    ("aiff", "AIFF, para los CDJ"),
+    ("flac", "FLAC, sin pérdida y más liviano"),
+    ("wav", "WAV"),
+    ("mp3", "MP3 320, para el pendrive"),
+)
 from ui.theme.colors import PRIMARY_RED, TEXT_SECONDARY
 from ui.theme.icons import Icons, icon
 
@@ -42,12 +55,28 @@ class TrackActions(QObject):
     tags_changed = Signal(list)
     # id del crate que cambió (se crearon o agregaron pistas)
     crates_changed = Signal(int)
+    # Buscar temas parecidos a esta pista
+    find_similar_requested = Signal(dict)
+    # Llevar a la Consola: deck y pista
+    load_on_deck_requested = Signal(int, dict)
+    # Probar en la Consola la transición entre dos pistas
+    try_transition_requested = Signal(dict, dict)
+    # Preparar para mezclar: hechas, total (0, 0 al terminar)
+    prep_progress = Signal(int, int)
+    # Convertir: hechas, total (0, 0 al terminar)
+    convert_progress = Signal(int, int)
+    # Pista con BPM o cues nuevos
+    track_prepared = Signal(str)
+    # Volver a descargar: hechas, total (0, 0 al terminar)
+    redownload_progress = Signal(int, int)
+    # id de una pista cuyo archivo se reemplazó, y su ruta nueva
+    track_redownloaded = Signal(str, str)
     # id de una pista cuyo archivo se ubicó en otra ruta
     track_relocated = Signal(str)
 
     def __init__(self, library_service, repository, analysis_coordinator,
                  audio_player=None, parent: QWidget | None = None, tagging_service=None,
-                 collection_service=None):
+                 collection_service=None, settings_service=None):
         super().__init__(parent)
         self.library = library_service
         self.repository = repository
@@ -55,12 +84,18 @@ class TrackActions(QObject):
         self.audio = audio_player
         self.tagging = tagging_service
         self.collections = collection_service
+        self.settings = settings_service
+        self._redownload_worker = None
+        self._prep_worker = None
+        self.prep_service = None   # lo pone la ventana: necesita los cues y el tagging
+        self._convert_worker = None
+        self.conversion_service = None
         # Por tabla: acciones propias de esa pantalla y qué hace Supr ahí.
         self._extras = {}
         self._on_delete = {}
         self._parent = parent
 
-    def attach(self, table, extra_actions=None, on_delete=None) -> None:
+    def attach(self, table, extra_actions=None, on_delete=None, double_click_plays=True) -> None:
         """Conecta una ``WLTrackTable``: clic derecho, Supr y Shift+Supr.
 
         ``extra_actions(tracks)`` devuelve ``[(icono, texto, callback)]`` que van
@@ -77,7 +112,8 @@ class TrackActions(QObject):
             lambda tracks, shift, t=table: self._delete_from(t, tracks, shift)
         )
         # Doble clic sobre una pista: escucharla.
-        table.doubleClicked.connect(lambda index: self.play(index.data(Qt.UserRole) or {}))
+        if double_click_plays:
+            table.doubleClicked.connect(lambda index: self.play(index.data(Qt.UserRole) or {}))
 
     # --- menú ----------------------------------------------------------------
 
@@ -112,6 +148,34 @@ class TrackActions(QObject):
                 f"Volver a analizar {len(presentes)} pistas"
             menu.addAction(icon(Icons.REFRESH, TEXT_SECONDARY, 16), texto,
                            lambda: self.reanalyze(presentes))
+        if una:
+            menu.addAction(icon(Icons.DISCOVER, TEXT_SECONDARY, 16), "Buscar parecidas",
+                           lambda: self.find_similar_requested.emit(una))
+        if una and not una.get("missing"):
+            menu.addAction(icon(Icons.CONSOLE, TEXT_SECONDARY, 16), "Cargar en el deck A",
+                           lambda: self.load_on_deck_requested.emit(0, una))
+            menu.addAction(icon(Icons.CONSOLE, TEXT_SECONDARY, 16), "Cargar en el deck B",
+                           lambda: self.load_on_deck_requested.emit(1, una))
+        if n == 2 and len(presentes) == 2:
+            menu.addAction(icon(Icons.CONSOLE, TEXT_SECONDARY, 16), "Probar la transición entre estas dos",
+                           lambda: self.try_transition_requested.emit(tracks[0], tracks[1]))
+        if presentes and self.prep_service is not None:
+            texto = "Preparar para mezclar" if len(presentes) == 1 else \
+                f"Preparar {len(presentes)} pistas para mezclar"
+            menu.addAction(icon(Icons.CONSOLE, TEXT_SECONDARY, 16), texto,
+                           lambda: self.prepare(presentes))
+        if presentes and self.conversion_service is not None:
+            convertir = menu.addMenu(icon(Icons.FILE, TEXT_SECONDARY, 16),
+                                     "Convertir a…" if len(presentes) == 1
+                                     else f"Convertir {len(presentes)} pistas a…")
+            for key, texto in CONVERT_CHOICES:
+                convertir.addAction(texto, lambda k=key: self.convert(presentes, k))
+        mejorables = improvable(tracks)
+        if mejorables:
+            texto = "Volver a descargar en mejor calidad" if len(mejorables) == 1 else \
+                f"Volver a descargar {len(mejorables)} pistas en mejor calidad"
+            menu.addAction(icon(Icons.DOWNLOAD, TEXT_SECONDARY, 16), texto,
+                           lambda: self.redownload(mejorables))
         menu.addAction(icon(Icons.DUPLICATE, TEXT_SECONDARY, 16),
                        "Copiar artista y título", lambda: self.copy_names(tracks))
         if una and una.get("path"):
@@ -160,6 +224,189 @@ class TrackActions(QObject):
                     tracks, remove=[tag] if todas else [], add=[] if todas else [tag]
                 )
             )
+
+    # --- volver a descargar ---------------------------------------------------------
+
+    def redownload(self, tracks: list) -> None:
+        if self._redownload_worker is not None:
+            QMessageBox.information(self._parent, "Volver a descargar",
+                                    "Ya hay una tanda en curso.")
+            return
+        n = len(tracks)
+        caja = QMessageBox(self._parent)
+        caja.setWindowTitle("Volver a descargar")
+        caja.setIcon(QMessageBox.Question)
+        caja.setText(f"¿Volver a descargar {_plural(n, 'pista', 'pistas')} en mejor calidad?")
+        caja.setInformativeText(
+            "Conservan sus etiquetas, crates y lugar en la librería. Cada archivo se "
+            "reemplaza sólo si el nuevo mide mejor, y el viejo va a la Papelera. "
+            "Lo que no se pueda mejorar queda como está."
+        )
+        confirmar = caja.addButton("Volver a descargar", QMessageBox.AcceptRole)
+        caja.addButton("Cancelar", QMessageBox.RejectRole)
+        caja.exec()
+        if caja.clickedButton() is not confirmar:
+            return
+
+        # Un archivo que está sonando no se puede mandar a la Papelera.
+        if self.audio is not None and self.audio.current_key() in {t.get("path") for t in tracks}:
+            self.audio.stop()
+
+        dominio = self.repository.get_by_ids([t["id"] for t in tracks])
+        worker = RedownloadWorker(
+            self.repository, dominio, self.settings.get_audio_format(),
+            self.settings.get_audio_quality(), self.settings.get_use_cookies(),
+        )
+        worker.signals.progress.connect(self._on_redownload_progress)
+        worker.signals.finished.connect(self._on_redownload_finished)
+        self._redownload_worker = worker
+        self.redownload_progress.emit(0, n)
+        QThreadPool.globalInstance().start(worker)
+
+    # --- preparar para mezclar -----------------------------------------------------
+
+    def prepare(self, tracks: list) -> bool:
+        """Afina el BPM y marca los cues automáticos, de fondo. ``tracks`` son filas."""
+        if self._prep_worker is not None or self.prep_service is None:
+            if self._prep_worker is not None:
+                QMessageBox.information(self._parent, "Preparar para mezclar",
+                                        "Ya hay una preparación en curso.")
+            return False
+        dominio = self.repository.get_by_ids([t["id"] for t in tracks if t.get("id")])
+        if not dominio:
+            return False
+        worker = TrackPrepWorker(self.prep_service, dominio)
+        worker.signals.progress.connect(self._on_prep_progress)
+        worker.signals.finished.connect(self._on_prep_finished)
+        self._prep_worker = worker
+        self.prep_progress.emit(0, len(dominio))
+        QThreadPool.globalInstance().start(worker)
+        return True
+
+    def cancel_prepare(self) -> None:
+        if self._prep_worker is not None:
+            self._prep_worker.cancel()
+
+    def _on_prep_progress(self, done: int, total: int, result) -> None:
+        if result.bpm_changed or result.cues_added:
+            self.track_prepared.emit(result.track_id)
+        self.prep_progress.emit(done, total)
+
+    def _on_prep_finished(self, results: list) -> None:
+        self._prep_worker = None
+        self.prep_progress.emit(0, 0)
+        if not results:
+            return
+        bien = [r for r in results if not r.error]
+        afinados = [r for r in bien if r.bpm_changed]
+        partes = [f"Preparadas: {len(bien)} de {len(results)}."]
+        if afinados:
+            ejemplos = ", ".join(f"{r.title} ({r.bpm_before:g} a {r.bpm_after:g})"
+                                 for r in afinados[:4] if r.bpm_before)
+            partes.append(f"BPM afinado en {len(afinados)}" + (f": {ejemplos}." if ejemplos else "."))
+        marcados = sum(1 for r in bien if r.cues_added)
+        if marcados:
+            partes.append(f"Cues automáticos en {marcados}. Los que habías marcado vos no se tocaron.")
+        fallidas = [r for r in results if r.error]
+        if fallidas:
+            detalle = "\n".join(f"• {r.title}: {r.error}" for r in fallidas[:8])
+            partes.append(f"Sin preparar: {len(fallidas)}.\n{detalle}")
+        QMessageBox.information(self._parent, "Preparar para mezclar", "\n\n".join(partes))
+
+    # --- convertir -------------------------------------------------------------------
+
+    def convert(self, tracks: list, format_key: str) -> bool:
+        """Avisa qué se gana o se pierde, pregunta si reemplazar o hacer una copia, y
+        convierte de fondo."""
+        from services.conversion_service import SAME, explain, plan_conversion  # noqa: PLC0415
+        if self._convert_worker is not None:
+            QMessageBox.information(self._parent, "Convertir", "Ya hay una conversión en curso.")
+            return False
+        dominio = self.repository.get_by_ids([t["id"] for t in tracks if t.get("id")])
+        plans = plan_conversion(dominio, format_key)
+        utiles = [d for d, p in zip(dominio, plans) if p.verdict != SAME and p.source is not None]
+        caja = QMessageBox(self._parent)
+        caja.setWindowTitle("Convertir")
+        caja.setIcon(QMessageBox.Question)
+        if not utiles:
+            caja.setText(explain(plans))
+            caja.exec()
+            return False
+        formato = plans[0].target_format.label
+        caja.setText(f"¿Convertir {_plural(len(utiles), 'pista', 'pistas')} a {formato}?")
+        caja.setInformativeText(
+            explain(plans) + "\n\nReemplazar: la pista pasa a usar el archivo nuevo y el viejo va "
+            "a la Papelera; se conservan análisis, etiquetas, crates y cues. Copia aparte: queda "
+            "un archivo nuevo al lado y la librería no cambia."
+        )
+        reemplazar = caja.addButton("Reemplazar", QMessageBox.AcceptRole)
+        copia = caja.addButton("Copia aparte", QMessageBox.AcceptRole)
+        caja.addButton("Cancelar", QMessageBox.RejectRole)
+        caja.exec()
+        if caja.clickedButton() not in (reemplazar, copia):
+            return False
+        replace = caja.clickedButton() is reemplazar
+        if replace and self.audio is not None:
+            rutas = {str(p.source) for p in plans if p.source}
+            if self.audio.current_key() in rutas:
+                self.audio.stop()   # un archivo sonando no se puede mandar a la Papelera
+        worker = ConversionWorker(self.conversion_service, utiles, format_key, replace)
+        worker.signals.progress.connect(self._on_convert_progress)
+        worker.signals.finished.connect(self._on_convert_finished)
+        self._convert_worker = worker
+        self.convert_progress.emit(0, len(utiles))
+        QThreadPool.globalInstance().start(worker)
+        return True
+
+    def cancel_convert(self) -> None:
+        if self._convert_worker is not None:
+            self._convert_worker.cancel()
+
+    def _on_convert_progress(self, done: int, total: int, result) -> None:
+        if result.new_path and self._convert_worker is not None and self._convert_worker.replace:
+            self.track_relocated.emit(result.track_id)
+        self.convert_progress.emit(done, total)
+
+    def _on_convert_finished(self, results: list) -> None:
+        worker, self._convert_worker = self._convert_worker, None
+        self.convert_progress.emit(0, 0)
+        if not results:
+            return
+        bien = [r for r in results if not r.error]
+        partes = [f"Convertidas: {len(bien)} de {len(results)}."]
+        if bien and worker is not None and not worker.replace:
+            partes.append("Las copias quedaron al lado de cada original.")
+        fallidas = [r for r in results if r.error]
+        if fallidas:
+            detalle = "\n".join(f"• {r.title}: {r.error}" for r in fallidas[:8])
+            partes.append(f"Sin convertir: {len(fallidas)}.\n{detalle}")
+        QMessageBox.information(self._parent, "Convertir", "\n\n".join(partes))
+
+    def cancel_redownload(self) -> None:
+        if self._redownload_worker is not None:
+            self._redownload_worker.cancel()
+
+    def _on_redownload_progress(self, done: int, total: int, outcome) -> None:
+        if outcome.status == IMPROVED:
+            self.track_redownloaded.emit(outcome.track_id, outcome.new_path)
+        self.redownload_progress.emit(done, total)
+
+    def _on_redownload_finished(self, outcomes: list) -> None:
+        self._redownload_worker = None
+        self.redownload_progress.emit(0, 0)
+        mejoradas = sum(1 for o in outcomes if o.status == IMPROVED)
+        sin_mejora = sum(1 for o in outcomes if o.status == NO_GAIN)
+        fallidas = [o for o in outcomes if o.status == FAILED]
+        canceladas = sum(1 for o in outcomes if o.status == CANCELLED)
+        partes = [f"Mejoradas: {mejoradas}."]
+        if sin_mejora:
+            partes.append(f"Sin una versión mejor (quedaron como estaban): {sin_mejora}.")
+        if canceladas:
+            partes.append(f"Canceladas antes de empezar: {canceladas}.")
+        if fallidas:
+            detalle = "\n".join(f"• {o.title}: {o.message}" for o in fallidas[:8])
+            partes.append(f"Fallidas: {len(fallidas)}.\n{detalle}")
+        QMessageBox.information(self._parent, "Volver a descargar", "\n\n".join(partes))
 
     # --- crates -------------------------------------------------------------------
 

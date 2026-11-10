@@ -1,6 +1,6 @@
 from pathlib import Path
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QComboBox, 
+    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QComboBox,
     QCheckBox, QPushButton, QFileDialog, QFrame
 )
 from PySide6.QtCore import Qt, QSettings, Signal
@@ -42,6 +42,13 @@ class SettingsPage(QWidget):
         self.dir_path_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.change_dir_btn = WLSecondaryButton("Cambiar", icon=Icons.FOLDER)
 
+        self.format_combo = QComboBox()
+        self.format_combo.setFixedWidth(300)
+        self.format_combo.addItem("MP3 · lo lee todo", "mp3")
+        self.format_combo.addItem("AIFF · sin pérdida, lo lee todo CDJ", "aiff")
+        self.format_combo.addItem("FLAC · sin pérdida, pesa menos", "flac")
+        self.format_combo.addItem("WAV · sin pérdida", "wav")
+
         self.quality_combo = QComboBox()
         self.quality_combo.setObjectName("qualityCombo")
         self.quality_combo.setFixedWidth(200)
@@ -64,6 +71,10 @@ class SettingsPage(QWidget):
         layout.addWidget(self._section("Descargas", [
             self._row("Carpeta", "Dónde se guardan las pistas descargadas y convertidas.",
                       carpeta, stacked=True),
+            self._row("Formato de las descargas",
+                      "Siempre se baja el mejor audio disponible. Sin pérdida no suena "
+                      "mejor que el original: sólo evita perder más.",
+                      self.format_combo),
             self._row("Calidad del MP3", "Tasa de bits de la conversión.", self.quality_combo),
             self._row("Usar cookies del navegador",
                       "Evita bloqueos temporales de YouTube usando tu sesión abierta.",
@@ -164,6 +175,12 @@ class SettingsPage(QWidget):
         # Cargar carpeta de destino
         self.dir_path_label.setText(str(self.settings_service.get_output_dir()))
 
+        # Cargar formato de descarga
+        index = self.format_combo.findData(self.settings_service.get_audio_format())
+        if index != -1:
+            self.format_combo.setCurrentIndex(index)
+        self.quality_combo.setEnabled(self.format_combo.currentData() == "mp3")
+
         # Cargar calidad de audio
         saved_quality = self.settings_service.get_audio_quality()
         index = self.quality_combo.findData(saved_quality)
@@ -178,6 +195,7 @@ class SettingsPage(QWidget):
 
     def _connect_signals(self):
         self.change_dir_btn.clicked.connect(self._on_change_dir)
+        self.format_combo.currentIndexChanged.connect(self._on_format_changed)
         self.quality_combo.currentIndexChanged.connect(self._on_quality_changed)
         self.cookies_checkbox.stateChanged.connect(self._on_cookies_changed)
         self.auto_open_checkbox.stateChanged.connect(self._on_auto_open_changed)
@@ -192,6 +210,12 @@ class SettingsPage(QWidget):
             if not success:
                 from ui.components.dialogs import show_error_dialog
                 show_error_dialog(self, "Error de Configuración", "No se pudo configurar la carpeta de salida.\nVerifica que tengas permisos de escritura.")
+
+    def _on_format_changed(self):
+        formato = self.format_combo.currentData()
+        self.settings_service.set_audio_format(formato)
+        # La tasa de bits sólo existe en MP3: apagada, no promete nada.
+        self.quality_combo.setEnabled(formato == "mp3")
 
     def _on_quality_changed(self):
         quality = self.quality_combo.currentData()

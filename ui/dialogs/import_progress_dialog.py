@@ -1,7 +1,7 @@
 from PySide6.QtWidgets import QDialog, QVBoxLayout, QLabel, QProgressBar, QPushButton, QMessageBox
 from PySide6.QtCore import Qt
 
-from ui.theme.colors import SURFACE_3, TEXT_PRIMARY, TEXT_SECONDARY, STATUS_INFO
+from ui.theme.colors import ACCENT, SURFACE_3, SURFACE_4, TEXT_PRIMARY, TEXT_SECONDARY
 from ui.components.buttons import WLPrimaryButton
 
 class ImportProgressDialog(QDialog):
@@ -29,14 +29,14 @@ class ImportProgressDialog(QDialog):
         self.progress_bar = QProgressBar()
         self.progress_bar.setStyleSheet(f"""
             QProgressBar {{
-                background-color: #2D2D2D;
+                background-color: {SURFACE_4};
                 border-radius: 4px;
                 height: 8px;
                 text-align: center;
                 color: transparent;
             }}
             QProgressBar::chunk {{
-                background-color: {STATUS_INFO};
+                background-color: {ACCENT};
                 border-radius: 4px;
             }}
         """)

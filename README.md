@@ -54,6 +54,7 @@ Python sin `librosa` y el análisis falló en silencio.
 ```bash
 python -m pytest -q                          # suite headless (servicios, sin Qt)
 python tools/smoke_collections_ui.py         # UI de Colecciones sobre una librería sintética
+python tools/visual_check.py                 # capturas contra tests/visual_baseline (--update para aceptar)
 ```
 
 `WAVELOAD_DATA_DIR=<carpeta>` hace que la app use otra carpeta de datos (base,
