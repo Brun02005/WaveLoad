@@ -54,6 +54,13 @@ class BeatGrid:
         return max(self.first_beat % self.period, self.time_of(round(self.beat_at(seconds))))
 
 
+def precise_bpm(bpm: float) -> float:
+    """El BPM para guardar: la grilla lo mide con milésimas, y casi todo lo que se produce
+    en una computadora tiene un tempo entero. 127,999 es 128."""
+    nearest = round(bpm)
+    return float(nearest) if abs(bpm - nearest) < 0.03 else round(bpm, 2)
+
+
 def _golpes(mono: np.ndarray, sample_rate: int, lowpass_hz: Optional[float]) -> np.ndarray:
     """Curva de cuánto sube la energía en cada milisegundo."""
     from scipy.signal import butter, sosfiltfilt  # noqa: PLC0415 — tarda en cargar

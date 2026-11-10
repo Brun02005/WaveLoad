@@ -240,6 +240,15 @@ class SqliteTrackRepository(TrackRepository):
                 (str(track_id), spectral_cutoff, datetime.now(timezone.utc).isoformat()),
             )
 
+    def save_bpm(self, track_id, bpm: float) -> None:
+        """Corrige sólo el BPM, sin tocar tono, energía ni calidad."""
+        with self.db.get_connection() as conn:
+            conn.execute(
+                "INSERT INTO track_analysis (track_id, bpm, analyzed_at) VALUES (?, ?, ?)"
+                " ON CONFLICT(track_id) DO UPDATE SET bpm = excluded.bpm",
+                (str(track_id), bpm, datetime.now(timezone.utc).isoformat()),
+            )
+
     def save_analysis(self, track_id: uuid.UUID, bpm: float, key_camelot: str, energy: int,
                       spectral_cutoff: Optional[float] = None) -> None:
         """Upserts the musical analysis for a track into the track_analysis table.

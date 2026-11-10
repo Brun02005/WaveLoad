@@ -26,6 +26,7 @@ from services.library_service import SUPPORTED_AUDIO
 from services.redownload_service import CANCELLED, FAILED, IMPROVED, NO_GAIN
 from ui.mappers.track_mapper import improvable
 from workers.redownload_worker import RedownloadWorker
+from workers.track_prep_worker import TrackPrepWorker
 from ui.theme.colors import PRIMARY_RED, TEXT_SECONDARY
 from ui.theme.icons import Icons, icon
 
@@ -51,6 +52,10 @@ class TrackActions(QObject):
     load_on_deck_requested = Signal(int, dict)
     # Probar en la Consola la transición entre dos pistas
     try_transition_requested = Signal(dict, dict)
+    # Preparar para mezclar: hechas, total (0, 0 al terminar)
+    prep_progress = Signal(int, int)
+    # Pista con BPM o cues nuevos
+    track_prepared = Signal(str)
     # Volver a descargar: hechas, total (0, 0 al terminar)
     redownload_progress = Signal(int, int)
     # id de una pista cuyo archivo se reemplazó, y su ruta nueva
@@ -70,6 +75,8 @@ class TrackActions(QObject):
         self.collections = collection_service
         self.settings = settings_service
         self._redownload_worker = None
+        self._prep_worker = None
+        self.prep_service = None   # lo pone la ventana: necesita los cues y el tagging
         # Por tabla: acciones propias de esa pantalla y qué hace Supr ahí.
         self._extras = {}
         self._on_delete = {}
@@ -139,6 +146,11 @@ class TrackActions(QObject):
         if n == 2 and len(presentes) == 2:
             menu.addAction(icon(Icons.CONSOLE, TEXT_SECONDARY, 16), "Probar la transición entre estas dos",
                            lambda: self.try_transition_requested.emit(tracks[0], tracks[1]))
+        if presentes and self.prep_service is not None:
+            texto = "Preparar para mezclar" if len(presentes) == 1 else \
+                f"Preparar {len(presentes)} pistas para mezclar"
+            menu.addAction(icon(Icons.CONSOLE, TEXT_SECONDARY, 16), texto,
+                           lambda: self.prepare(presentes))
         mejorables = improvable(tracks)
         if mejorables:
             texto = "Volver a descargar en mejor calidad" if len(mejorables) == 1 else \
@@ -231,6 +243,56 @@ class TrackActions(QObject):
         self._redownload_worker = worker
         self.redownload_progress.emit(0, n)
         QThreadPool.globalInstance().start(worker)
+
+    # --- preparar para mezclar -----------------------------------------------------
+
+    def prepare(self, tracks: list) -> bool:
+        """Afina el BPM y marca los cues automáticos, de fondo. ``tracks`` son filas."""
+        if self._prep_worker is not None or self.prep_service is None:
+            if self._prep_worker is not None:
+                QMessageBox.information(self._parent, "Preparar para mezclar",
+                                        "Ya hay una preparación en curso.")
+            return False
+        dominio = self.repository.get_by_ids([t["id"] for t in tracks if t.get("id")])
+        if not dominio:
+            return False
+        worker = TrackPrepWorker(self.prep_service, dominio)
+        worker.signals.progress.connect(self._on_prep_progress)
+        worker.signals.finished.connect(self._on_prep_finished)
+        self._prep_worker = worker
+        self.prep_progress.emit(0, len(dominio))
+        QThreadPool.globalInstance().start(worker)
+        return True
+
+    def cancel_prepare(self) -> None:
+        if self._prep_worker is not None:
+            self._prep_worker.cancel()
+
+    def _on_prep_progress(self, done: int, total: int, result) -> None:
+        if result.bpm_changed or result.cues_added:
+            self.track_prepared.emit(result.track_id)
+        self.prep_progress.emit(done, total)
+
+    def _on_prep_finished(self, results: list) -> None:
+        self._prep_worker = None
+        self.prep_progress.emit(0, 0)
+        if not results:
+            return
+        bien = [r for r in results if not r.error]
+        afinados = [r for r in bien if r.bpm_changed]
+        partes = [f"Preparadas: {len(bien)} de {len(results)}."]
+        if afinados:
+            ejemplos = ", ".join(f"{r.title} ({r.bpm_before:g} a {r.bpm_after:g})"
+                                 for r in afinados[:4] if r.bpm_before)
+            partes.append(f"BPM afinado en {len(afinados)}" + (f": {ejemplos}." if ejemplos else "."))
+        marcados = sum(1 for r in bien if r.cues_added)
+        if marcados:
+            partes.append(f"Cues automáticos en {marcados}. Los que habías marcado vos no se tocaron.")
+        fallidas = [r for r in results if r.error]
+        if fallidas:
+            detalle = "\n".join(f"• {r.title}: {r.error}" for r in fallidas[:8])
+            partes.append(f"Sin preparar: {len(fallidas)}.\n{detalle}")
+        QMessageBox.information(self._parent, "Preparar para mezclar", "\n\n".join(partes))
 
     def cancel_redownload(self) -> None:
         if self._redownload_worker is not None:

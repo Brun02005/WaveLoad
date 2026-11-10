@@ -60,18 +60,26 @@ def _time_text(seconds: float) -> str:
     return f"{int(seconds) // 60}:{int(seconds) % 60:02d}"
 
 
+_SHORT_LABELS = {"Antes del drop": "Pre-drop", "Segundo drop": "Drop 2"}
+# Mantener apretado un cue con el deck parado lo hace sonar mientras se mantiene.
+PREVIEW_HOLD_MS = 250
+
+
 class _HotCuePad(QPushButton):
-    """Un botón de hot cue: vacío marca, lleno salta. Con clic derecho, borrar o mover."""
+    """Un botón de hot cue: vacío marca, lleno salta. Con clic derecho, borrar o mover.
+    Parado, mantenerlo apretado lo escucha desde ahí; al soltar vuelve."""
 
     def __init__(self, slot: int):
         super().__init__(str(slot + 1))
         self.slot = slot
-        self.setFixedHeight(30)
+        self.setFixedHeight(36)
         self.setCursor(Qt.PointingHandCursor)
         self.setContextMenuPolicy(Qt.CustomContextMenu)
         self.show_state(None)
 
     def show_state(self, cue):
+        label = _SHORT_LABELS.get(cue.label, cue.label) if cue is not None else ""
+        self.setText(f"{self.slot + 1}\n{label}" if label else str(self.slot + 1))
         if cue is None:
             self.setToolTip(f"Hot cue {self.slot + 1}: clic para marcar este punto")
             self.setStyleSheet(
@@ -83,10 +91,11 @@ class _HotCuePad(QPushButton):
             name = f"{cue.label}, en {_time_text(cue.position)}" if cue.label \
                 else f"Hot cue {self.slot + 1}, en {_time_text(cue.position)}"
             why = f"\n{LABEL_PURPOSE[cue.label]}" if cue.label in LABEL_PURPOSE else ""
-            self.setToolTip(f"{name}: clic para saltar, clic derecho para borrarlo o moverlo{why}")
+            self.setToolTip(f"{name}: clic para saltar, clic derecho para borrarlo o moverlo. "
+                            f"Con el deck parado, mantenelo apretado para escucharlo.{why}")
             self.setStyleSheet(
                 f"QPushButton {{ color: {TEXT_INVERSE}; background-color: {HOT_CUE_COLORS[self.slot]};"
-                " font-weight: 700; border: none; border-radius: 6px; }"
+                " font-weight: 700; font-size: 11px; border: none; border-radius: 6px; }"
             )
 
 
@@ -109,6 +118,11 @@ class DeckPanel(QFrame):
         self.deck = self.engine.decks[index]
         self.key: Optional[str] = None
         self.cues = TrackCues()
+        self._previewing = False
+        self._preview_timer = QTimer(self)
+        self._preview_timer.setSingleShot(True)
+        self._preview_timer.setInterval(PREVIEW_HOLD_MS)
+        self._preview_timer.timeout.connect(self._begin_preview)
         self._updating = False
         self._tip_is_result = False
         self.setObjectName("wl_consoleDeck")
@@ -193,8 +207,11 @@ class DeckPanel(QFrame):
         self.btn_play.clicked.connect(lambda: self.console.toggle_play(self.index))
         controls.addWidget(self.btn_play)
         self.btn_cue = WLSecondaryButton("Volver")
-        self.btn_cue.setToolTip("Para el deck y vuelve al punto de entrada")
+        self.btn_cue.setToolTip("Para el deck y vuelve al punto de entrada. Parado, mantenelo "
+                                "apretado para escuchar desde ahí; al soltar vuelve.")
         self.btn_cue.clicked.connect(self._on_cue)
+        self.btn_cue.pressed.connect(lambda: self._start_preview(None))
+        self.btn_cue.released.connect(self._end_preview)
         controls.addWidget(self.btn_cue)
         self.btn_slow = WLSecondaryButton("Frenar")
         self.btn_slow.setToolTip("Mantené apretado para atrasarlo un poco y acomodar el golpe")
@@ -234,6 +251,8 @@ class DeckPanel(QFrame):
         for slot in range(HOT_SLOTS):
             pad = _HotCuePad(slot)
             pad.clicked.connect(lambda _=False, s=slot: self._on_pad(s))
+            pad.pressed.connect(lambda s=slot: self._start_preview(self.cues.hot(s)))
+            pad.released.connect(self._end_preview)
             pad.customContextMenuRequested.connect(lambda _pos, s=slot: self._on_pad_menu(s))
             pads.addWidget(pad, 1)
             self.pads.append(pad)
@@ -355,6 +374,9 @@ class DeckPanel(QFrame):
             self._tip_is_result = False
             self._refresh_cues()
             return
+        self.apply_auto_cues()
+
+    def apply_auto_cues(self):
         loaded = self.console.loaded[self.index]
         suggestions = loaded.suggestions if loaded else ()
         if not suggestions:
@@ -375,6 +397,33 @@ class DeckPanel(QFrame):
         seconds = self.deck.seconds()
         grid = self.deck.grid
         return grid.snap(seconds) if grid and grid.is_reliable else seconds
+
+    # --- preescucha: mantener apretado ---------------------------------------------
+
+    def _start_preview(self, cue):
+        """Sólo con el deck parado: sonando, el botón salta y nada más."""
+        if not self.deck.loaded or self.deck.playing:
+            return
+        if cue is not None:
+            self.console.jump_to(self.index, cue.position)
+        self._preview_timer.start()
+
+    def _begin_preview(self):
+        if self.deck.loaded and not self.deck.playing:
+            self._previewing = True
+            with self.engine.lock:
+                self.deck.playing = True
+            self.console.started_playing()
+
+    def _end_preview(self):
+        self._preview_timer.stop()
+        if not self._previewing:
+            return
+        self._previewing = False
+        with self.engine.lock:
+            self.deck.playing = False
+            self.deck.seek(self.deck.cue)
+        self.console.refresh_waves()
 
     def _on_pad(self, slot: int):
         if not self.deck.loaded:
@@ -518,6 +567,8 @@ class DeckPanel(QFrame):
         self.console.refresh_waves()
 
     def _on_cue(self):
+        if self._previewing:
+            return  # lo resuelve el soltar
         with self.engine.lock:
             self.deck.playing = False
             self.deck.seek(self.deck.cue)
@@ -838,6 +889,16 @@ class ConsoleWorkspace(BaseWorkspace):
             self._place_on_load(index)
             self.refresh_waves()
 
+    def started_playing(self):
+        """Algo empezó a sonar sin pasar por play: hay que abrir la salida igual."""
+        self._ensure_output()
+
+    def reload_cues(self, track_id: str):
+        """Si el tema está en un deck y le cambiaron los cues de fondo, se ven ya."""
+        for index, loaded in enumerate(self.loaded):
+            if loaded and str(loaded.row.get("id")) == str(track_id):
+                self.panels[index].set_cues(TrackCues(track_id, self.cue_repository))
+
     def jump_to(self, index: int, seconds: float):
         self.engine.jump(index, seconds)
         self.refresh_waves()
@@ -868,7 +929,10 @@ class ConsoleWorkspace(BaseWorkspace):
         panel = self.panels[index]
         panel.show_loaded(loaded)
         self.waves[index].set_track(self.engine.decks[index], loaded.waveform)
-        panel.set_cues(TrackCues(loaded.row.get("id"), self.cue_repository))
+        cues = TrackCues(loaded.row.get("id"), self.cue_repository)
+        panel.set_cues(cues)
+        if self.browser.auto_cues.isChecked() and not cues.all() and loaded.suggestions:
+            panel.apply_auto_cues()
         self._place_on_load(index)
         self._refresh_advice()
         self.refresh_waves()

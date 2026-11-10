@@ -65,6 +65,9 @@ class TrackRepository(ABC):
         pass
 
     @abstractmethod
+    def save_bpm(self, track_id, bpm: float) -> None:
+        raise NotImplementedError
+
     def update_audio_path(self, track_id: str, new_path: str, asset_type=None) -> bool:
         """
         Points a track's audio asset at a new location (the file was moved).

@@ -10,7 +10,7 @@ from typing import Callable, Optional
 
 from PySide6.QtCore import QMimeData, Qt, Signal
 from PySide6.QtGui import QDrag
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ui.components.buttons import WLGhostButton, WLSecondaryButton
 from ui.components.inputs import WLSearchInput
@@ -61,6 +61,7 @@ class DraggableTrackTable(WLTrackTable):
 class ConsoleBrowser(QWidget):
     track_activated = Signal(dict)     # doble clic
     transition_requested = Signal(int) # en un set: de qué transición se habla
+    prepare_requested = Signal(list)   # filas del set, para afinar BPM y marcar cues
 
     def __init__(self, library_rows: Callable[[], list], collection_service=None, parent=None):
         super().__init__(parent)
@@ -94,10 +95,28 @@ class ConsoleBrowser(QWidget):
         self.btn_next.setVisible(False)
         head.addWidget(self.btn_previous)
         head.addWidget(self.btn_next)
+        self.btn_prepare = WLSecondaryButton("Preparar el set")
+        self.btn_prepare.setToolTip("Afina el BPM y marca los cues automáticos de todos los temas del "
+                                    "set. No pisa los cues que marcaste vos.")
+        self.btn_prepare.clicked.connect(lambda: self.prepare_requested.emit(list(self.set_rows)))
+        self.btn_prepare.setVisible(False)
+        head.addWidget(self.btn_prepare)
         self.hint = QLabel("Arrastrá un tema a un deck, o doble clic para cargarlo en el que esté libre")
         self.hint.setObjectName("wl_caption")
         head.addWidget(self.hint)
         layout.addLayout(head)
+
+        options = QHBoxLayout()
+        options.setSpacing(12)
+        self.auto_cues = QCheckBox("Marcar cues automáticos al cargar un tema que no tiene")
+        self.auto_cues.setToolTip("Si el tema no tiene ningún cue, la Consola los marca sola al "
+                                  "cargarlo. Los tuyos nunca se tocan.")
+        options.addWidget(self.auto_cues)
+        options.addStretch()
+        self.prep_status = QLabel("")
+        self.prep_status.setObjectName("wl_caption")
+        options.addWidget(self.prep_status)
+        layout.addLayout(options)
 
         self.table = DraggableTrackTable()
         self.table.doubleClicked.connect(self._on_double_click)
@@ -145,7 +164,7 @@ class ConsoleBrowser(QWidget):
         self.table.model().sort(-1)
         self.table.set_tracks(list(self._rows_for(source)))
         self.table.setSortingEnabled(not in_set)
-        for widget in (self.set_label, self.btn_previous, self.btn_next):
+        for widget in (self.set_label, self.btn_previous, self.btn_next, self.btn_prepare):
             widget.setVisible(in_set)
         self.hint.setVisible(not in_set)
 
@@ -165,6 +184,10 @@ class ConsoleBrowser(QWidget):
         source = self.source.currentData()
         if source and source[0] == SOURCE_SET:
             self.table.selectRow(index)
+
+    def show_prep_progress(self, done: int, total: int):
+        self.btn_prepare.setEnabled(not total)
+        self.prep_status.setText(f"Preparando {done} de {total}…" if total else "")
 
     def _on_double_click(self, index):
         row = index.data(Qt.UserRole) or {}

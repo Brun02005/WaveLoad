@@ -39,6 +39,8 @@ class LibraryWorkspace(BaseWorkspace):
     # Volver a descargar todo lo mejorable / cancelar la tanda en curso
     improve_requested = Signal(list)
     improve_cancelled = Signal()
+    # Cancelar la preparación en curso
+    prep_cancelled = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -101,6 +103,14 @@ class LibraryWorkspace(BaseWorkspace):
         self.btn_improve_cancel.setVisible(False)
         self.btn_improve_cancel.clicked.connect(self._on_improve_cancel)
         header_layout.addWidget(self.btn_improve_cancel)
+        self.lbl_prep = QLabel("")
+        self.lbl_prep.setObjectName("wl_caption")
+        self.lbl_prep.setVisible(False)
+        header_layout.addWidget(self.lbl_prep)
+        self.btn_prep_cancel = WLGhostButton("Cancelar")
+        self.btn_prep_cancel.setVisible(False)
+        self.btn_prep_cancel.clicked.connect(self._on_prep_cancel)
+        header_layout.addWidget(self.btn_prep_cancel)
         self.btn_analyze = WLSecondaryButton("Analizar librería", icon=Icons.REFRESH)
         self.btn_analyze.setToolTip("Detecta BPM, tonalidad (Camelot) y energía de tus pistas")
         header_layout.addWidget(self.btn_analyze)
@@ -171,6 +181,19 @@ class LibraryWorkspace(BaseWorkspace):
         if self._improving:
             self.lbl_improve.setText(f"Volviendo a descargar {done} de {total}…")
         self._update_count()
+
+    def set_prep_progress(self, done: int, total: int):
+        busy = bool(total)
+        self.lbl_prep.setVisible(busy)
+        self.btn_prep_cancel.setVisible(busy)
+        self.btn_prep_cancel.setEnabled(True)
+        if busy:
+            self.lbl_prep.setText(f"Preparando para mezclar {done} de {total}…")
+
+    def _on_prep_cancel(self):
+        self.btn_prep_cancel.setEnabled(False)
+        self.lbl_prep.setText("Terminando la que está en curso…")
+        self.prep_cancelled.emit()
 
     def _on_improve_cancel(self):
         self.btn_improve_cancel.setEnabled(False)

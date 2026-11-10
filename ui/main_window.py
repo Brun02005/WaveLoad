@@ -193,6 +193,19 @@ class MainWindow(QMainWindow):
         self.track_actions.track_relocated.connect(self._on_track_relocated)
         self.track_actions.tags_changed.connect(self._on_tags_changed)
         self.track_actions.redownload_progress.connect(self.library_ws.set_improve_progress)
+        from services.track_prep_service import TrackPrepService  # noqa: PLC0415
+        self.track_actions.prep_service = TrackPrepService(
+            self.track_repository, self.cue_repository, self.tagging_service,
+        )
+        self.track_actions.prep_progress.connect(self.library_ws.set_prep_progress)
+        self.track_actions.prep_progress.connect(self.console_ws.browser.show_prep_progress)
+        self.track_actions.track_prepared.connect(self._on_track_relocated)
+        self.track_actions.track_prepared.connect(self.console_ws.reload_cues)
+        self.library_ws.prep_cancelled.connect(self.track_actions.cancel_prepare)
+        self.console_ws.browser.prepare_requested.connect(self.track_actions.prepare)
+        # La opción de marcar cues al cargar se recuerda entre sesiones.
+        self.console_ws.browser.auto_cues.setChecked(self.settings_service.get_auto_cues_on_load())
+        self.console_ws.browser.auto_cues.toggled.connect(self.settings_service.set_auto_cues_on_load)
         self.track_actions.track_redownloaded.connect(self._on_track_redownloaded)
         self.library_ws.improve_requested.connect(self.track_actions.redownload)
         self.library_ws.improve_cancelled.connect(self.track_actions.cancel_redownload)
