@@ -34,6 +34,9 @@ class DownloadService:
             "windowsfilenames": True,
             "noplaylist": True,
             "progress_hooks": [progress_hook],
+            # Un respiro entre los pedidos de cada tema: sin esto, una playlist larga se
+            # parece a un robot y YouTube la corta.
+            "sleep_interval_requests": 0.75,
             # Note: We do post-processing separately now, so NO ffmpeg here in yt-dlp
             # We just download the best audio format.
         }

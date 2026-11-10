@@ -279,6 +279,8 @@ class DownloadsWorkspace(BaseWorkspace):
         # Summary actions
         self.summary_card.close_requested.connect(self._reset_to_input)
         self.summary_card.open_folder_requested.connect(self._open_output_folder)
+        self.summary_card.retry_requested.connect(self.enqueue)
+        self.controller.paused.connect(self._on_paused)
 
         # Controller bindings (The orchestrator)
         self.controller.log.connect(self._append_log)
@@ -749,6 +751,17 @@ class DownloadsWorkspace(BaseWorkspace):
         # "Abrir la carpeta al terminar" fallaba en silencio en cada tanda.
         if self.settings_service.get_auto_open_folder():
             self._open_output_folder()
+
+    def _on_paused(self, seconds: int):
+        """YouTube frenó la cola: se dice cuánto falta, para que no parezca colgada."""
+        if seconds:
+            minutes, rest = divmod(seconds, 60)
+            self.global_stats_label.setText(
+                f"YouTube pidió una pausa por ser muchas seguidas. Sigo en {minutes}:{rest:02d}, "
+                "de a una."
+            )
+        else:
+            self.global_stats_label.setText("Retomando, de a una para que no vuelva a frenar…")
 
     def _on_batch_error(self, message: str):
         self._append_log(f"Error en la tanda: {message}")

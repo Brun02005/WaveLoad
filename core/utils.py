@@ -167,6 +167,8 @@ _FRIENDLY = (
     ("http error 403", "YouTube rechazó la descarga (403). Probá activar las cookies del navegador."),
     ("http error 404", "El video no existe (404)."),
     ("http error 429", "YouTube está limitando las descargas. Esperá unos minutos."),
+    ("not a bot", "YouTube frenó las descargas por ser muchas seguidas. Probá de nuevo en un "
+                  "rato. Ayuda activar las cookies en Ajustes, con el navegador cerrado."),
     ("connection broken", "Se cortó la conexión. Probá de nuevo."),
     ("timed out", "La conexión tardó demasiado. Probá de nuevo."),
     ("getaddrinfo failed", "Sin conexión a internet."),
@@ -174,6 +176,16 @@ _FRIENDLY = (
     ("ffmpeg", "FFmpeg no está instalado o no está en el PATH."),
     ("cancelada por el usuario", "Cancelada por el usuario."),
 )
+
+
+_RATE_LIMIT_MARKS = ("not a bot", "http error 429", "too many requests", "rate-limited",
+                     "rate limited")
+
+
+def is_rate_limited(error_text: str) -> bool:
+    """YouTube pide una pausa: no es un error del tema, y reintentar ya lo empeora."""
+    text = (error_text or "").lower()
+    return any(mark in text for mark in _RATE_LIMIT_MARKS)
 
 
 def friendly_error_message(error_text: str) -> str:

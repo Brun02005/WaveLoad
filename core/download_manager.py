@@ -40,6 +40,30 @@ class BatchValidationWorker(QRunnable):
     def cancel(self):
         self._cancelled = True
 
+    def _extract(self, url: str, index: int) -> dict:
+        """Si YouTube pide una pausa mientras se valida, se espera y se vuelve a pedir:
+        si no, cada tema de la playlist quedaba como fallido para siempre."""
+        from core.config import RATE_LIMIT_PAUSES  # noqa: PLC0415
+        from core.utils import is_rate_limited  # noqa: PLC0415
+        for pause in (*RATE_LIMIT_PAUSES, None):
+            try:
+                return MetadataService.extract_metadata(url)
+            except Exception as exc:  # noqa: BLE001
+                if pause is None or not is_rate_limited(str(exc)):
+                    raise
+                self.signals.log.emit(f"YouTube pidió una pausa: espero {pause} s y sigo")
+                for left in range(pause, 0, -1):
+                    if self._cancelled:
+                        raise
+                    self.signals.item_progress.emit(index, f"En pausa: YouTube pidió esperar ({left} s)")
+                    self._sleep(1)
+        raise RuntimeError("unreachable")
+
+    @staticmethod
+    def _sleep(seconds: float):
+        import time  # noqa: PLC0415
+        time.sleep(seconds)
+
     def run(self):
         valid_items = []
         total = len(self.urls)
@@ -55,7 +79,7 @@ class BatchValidationWorker(QRunnable):
 
             self.signals.item_progress.emit(index, "Validando...")
             try:
-                metadata = MetadataService.extract_metadata(url)
+                metadata = self._extract(url, index)
 
                 # Check for duplicates or invalid using the unified path builder
                 from core.utils import build_final_audio_path
@@ -101,6 +125,8 @@ class DownloadManager(QObject):
     item_progress  = Signal(int, str)
     item_finished  = Signal(int, str, str) # index, final_status, final_name
     batch_progress = Signal(int, int)
+    # YouTube pidió una pausa: segundos que faltan (0 cuando retoma)
+    paused = Signal(int)
     batch_finished = Signal()
     batch_error    = Signal(str)
 
@@ -112,6 +138,7 @@ class DownloadManager(QObject):
 
         self.scheduler.signals.item_updated.connect(self._on_item_updated)
         self.scheduler.signals.batch_finished.connect(self._on_scheduler_batch_finished)
+        self.scheduler.signals.paused.connect(self.paused.emit)
 
         self._url_to_index = {} # Map URLs to UI indices
         self._total_batch = 0

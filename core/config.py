@@ -241,4 +241,10 @@ MAX_LINKS_PER_BATCH = 500
 
 DEFAULT_WINDOW_WIDTH = 980
 DEFAULT_WINDOW_HEIGHT = 680
-MAX_CONCURRENT_DOWNLOADS = 5
+# Con 5 a la vez, una playlist de 150 temas hacía unos 75 pedidos por minuto y YouTube
+# cortaba a los 30 segundos con "Sign in to confirm you're not a bot".
+MAX_CONCURRENT_DOWNLOADS = 3
+# Segundos mínimos entre una descarga que arranca y la siguiente.
+DOWNLOAD_SPACING_SECONDS = 1.5
+# Pausas que hace la cola cuando YouTube la frena, una más larga cada vez.
+RATE_LIMIT_PAUSES = (60, 180, 300)

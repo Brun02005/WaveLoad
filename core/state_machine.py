@@ -34,10 +34,15 @@ class StateMachine:
     _VALID_TRANSITIONS = {
         DownloadState.QUEUED: {DownloadState.PREPARING, DownloadState.DOWNLOADING, DownloadState.CANCELLED, DownloadState.PAUSED},
         DownloadState.PREPARING: {DownloadState.DOWNLOADING, DownloadState.FAILED, DownloadState.CANCELLED},
-        DownloadState.DOWNLOADING: {DownloadState.POST_PROCESSING, DownloadState.FAILED, DownloadState.CANCELLED, DownloadState.PAUSED},
-        DownloadState.POST_PROCESSING: {DownloadState.COMPLETED, DownloadState.FAILED, DownloadState.CANCELLED},
+        # RETRYING y QUEUED faltaban: un error pasajero tiraba una excepción y el tema
+        # quedaba trabado como "descargando", con la tanda sin terminar nunca.
+        DownloadState.DOWNLOADING: {DownloadState.POST_PROCESSING, DownloadState.FAILED, DownloadState.CANCELLED,
+                                    DownloadState.PAUSED, DownloadState.RETRYING, DownloadState.QUEUED},
+        DownloadState.POST_PROCESSING: {DownloadState.COMPLETED, DownloadState.FAILED, DownloadState.CANCELLED,
+                                        DownloadState.RETRYING},
         DownloadState.FAILED: {DownloadState.RETRYING, DownloadState.CANCELLED, DownloadState.QUEUED},
-        DownloadState.RETRYING: {DownloadState.PREPARING, DownloadState.CANCELLED, DownloadState.FAILED},
+        DownloadState.RETRYING: {DownloadState.PREPARING, DownloadState.DOWNLOADING, DownloadState.CANCELLED,
+                                 DownloadState.FAILED, DownloadState.QUEUED},
         DownloadState.CANCELLED: {DownloadState.QUEUED}, # Can be restarted
         DownloadState.PAUSED: {DownloadState.QUEUED, DownloadState.DOWNLOADING, DownloadState.CANCELLED},
         DownloadState.COMPLETED: set(), # Terminal state, cannot transition elsewhere

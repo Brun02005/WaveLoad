@@ -33,6 +33,8 @@ class SummaryWidget(QWidget):
     close_requested = Signal()
     open_folder_requested = Signal()
 
+    # [(enlace, título)] de las que fallaron, para volver a ponerlas en la cola
+    retry_requested = Signal(list)
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("summaryCard")
@@ -128,6 +130,10 @@ class SummaryWidget(QWidget):
         self.copy_failed_btn.setToolTip("Copia los enlaces que fallaron, para pegarlos y reintentar")
         self.copy_failed_btn.clicked.connect(self._copy_failed_links)
         cabecera.addWidget(self.copy_failed_btn)
+        self.retry_failed_btn = WLGhostButton("Reintentar", icon=Icons.REFRESH)
+        self.retry_failed_btn.setToolTip("Vuelve a poner en la cola las que fallaron")
+        self.retry_failed_btn.clicked.connect(lambda: self.retry_requested.emit(list(self._failures)))
+        cabecera.addWidget(self.retry_failed_btn)
         fb.addLayout(cabecera)
         self.failures_list = QVBoxLayout()
         self.failures_list.setSpacing(4)
@@ -136,6 +142,7 @@ class SummaryWidget(QWidget):
         layout.addWidget(self.failures_box, 0, Qt.AlignHCenter)
         self.failures_box.setVisible(False)
         self._failed_links: list = []
+        self._failures: list = []
 
     def set_stats(self, success_count: int, failed_count: int, elapsed_seconds: float,
                   skipped: int = 0, failures: list | None = None):
@@ -159,6 +166,7 @@ class SummaryWidget(QWidget):
             if item.widget():
                 item.widget().deleteLater()
         self._failed_links = [url for _, _, url in failures if url]
+        self._failures = [(url, titulo) for titulo, _, url in failures if url]
         self.copy_failed_btn.setText("Copiar enlaces")
         self.failures_box.setVisible(bool(failures))
         if not failures:
