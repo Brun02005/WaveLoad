@@ -1,5 +1,6 @@
 import logging
 import time
+import random
 from pathlib import Path
 from PySide6.QtCore import QObject, QTimer, QThreadPool, Signal
 
@@ -9,7 +10,10 @@ from domain.models import DownloadItem
 from workers.download_worker import DownloadWorker
 from workers.postprocess_worker import PostProcessWorker
 from core.audio_formats import DEFAULT_OUTPUT_FORMAT, VALID_BITRATES, get_output_format
-from core.config import DOWNLOAD_SPACING_SECONDS, MAX_CONCURRENT_DOWNLOADS, RATE_LIMIT_PAUSES
+from core.config import (
+    CAREFUL_BATCH_SIZE, CAREFUL_SPACING_SECONDS, DOWNLOAD_SPACING_SECONDS, MAX_CONCURRENT_DOWNLOADS,
+    RATE_LIMIT_PAUSES,
+)
 from core.utils import is_rate_limited
 
 logger = logging.getLogger(__name__)
@@ -37,6 +41,8 @@ class Scheduler(QObject):
         self._pause_until = 0.0
         self._pauses_taken = 0
         self._last_dispatch = 0.0
+        self.careful = False
+        self._next_gap = DOWNLOAD_SPACING_SECONDS
         self._active_downloads = set() # Set of item IDs currently downloading
         self._active_workers = {}      # item_id -> QRunnable
         self._finished_workers = []    # Keep references to prevent GC crashes during signal emits
@@ -65,8 +71,8 @@ class Scheduler(QObject):
     def start(self):
         if not self._is_running:
             self._is_running = True
-            # Una tanda nueva arranca con el ritmo normal.
-            self.max_downloads = MAX_CONCURRENT_DOWNLOADS
+            # Una tanda nueva arranca con el ritmo que le corresponde por su tamaño.
+            self.max_downloads = 1 if self.careful else MAX_CONCURRENT_DOWNLOADS
             self._pause_until = 0.0
             self._pauses_taken = 0
             self._timer.start(1000) # Check every second
@@ -130,7 +136,22 @@ class Scheduler(QObject):
         """De a una por vez y con un espacio entre cada una: arrancar todas juntas es lo
         que hace que YouTube las corte."""
         return (len(self._active_downloads) < self.max_downloads
-                and time.time() - self._last_dispatch >= DOWNLOAD_SPACING_SECONDS)
+                and time.time() - self._last_dispatch >= self._next_gap)
+
+    def _mark_dispatch(self):
+        """Arrancó una descarga: cuánto esperar antes de la próxima."""
+        self._last_dispatch = time.time()
+        self._next_gap = random.uniform(*CAREFUL_SPACING_SECONDS) if self.careful \
+            else DOWNLOAD_SPACING_SECONDS
+
+    def set_batch_size(self, size: int):
+        """Una lista grande va en modo cuidadoso: de a una y con esperas al azar, que es
+        como baja una persona y no como un programa."""
+        self.careful = size >= CAREFUL_BATCH_SIZE
+        if self.careful:
+            self.max_downloads = 1
+        elif not self._pauses_taken:
+            self.max_downloads = MAX_CONCURRENT_DOWNLOADS
 
     def _dispatch_new_downloads(self):
         while self._can_dispatch():
@@ -157,7 +178,7 @@ class Scheduler(QObject):
 
     def _start_download(self, item: DownloadItem):
         logger.info(f"Dispatching download for {item.id}")
-        self._last_dispatch = time.time()
+        self._mark_dispatch()
         self.queue.update_item_state(item.id, DownloadState.DOWNLOADING, "Descargando...")
         item.last_active_time = time.time()
 

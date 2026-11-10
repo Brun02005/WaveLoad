@@ -52,7 +52,9 @@ hiddenimports = [
 # heavy enough to OOM the analysis. sklearn is NOT needed (librosa only imports
 # it lazily in functions we don't call).
 for _pkg in ('librosa', 'soundfile', 'soxr', 'lazy_loader',
-             'pooch', 'joblib', 'msgpack', 'numba', 'llvmlite'):
+             'pooch', 'joblib', 'msgpack', 'numba', 'llvmlite',
+             # Los scripts que resuelven los controles de YouTube son datos, no código.
+             'yt_dlp_ejs'):
     _d, _b, _h = collect_all(_pkg)
     datas += _d
     binaries += _b

@@ -246,5 +246,9 @@ DEFAULT_WINDOW_HEIGHT = 680
 MAX_CONCURRENT_DOWNLOADS = 3
 # Segundos mínimos entre una descarga que arranca y la siguiente.
 DOWNLOAD_SPACING_SECONDS = 1.5
+# Desde este tamaño, la tanda va en modo cuidadoso: de a una y con una espera al azar
+# entre tema y tema. Tarda más, pero YouTube casi no la frena.
+CAREFUL_BATCH_SIZE = 50
+CAREFUL_SPACING_SECONDS = (5.0, 10.0)
 # Pausas que hace la cola cuando YouTube la frena, una más larga cada vez.
 RATE_LIMIT_PAUSES = (60, 180, 300)

@@ -1,5 +1,6 @@
 import logging
 import yt_dlp
+from core.ytdlp_runtime import ytdlp_options
 from typing import Callable, Optional
 
 from core.audio_formats import YTDLP_AUDIO_FORMAT, YTDLP_FALLBACK_ARGS
@@ -28,7 +29,7 @@ class DownloadService:
         # Con las cookies apagadas en Ajustes no se toca ningún navegador.
         cookie_file = cookie_service.get_cookie_file() if use_cookies else None
 
-        opts = {
+        opts = ytdlp_options(**{
             "format": YTDLP_AUDIO_FORMAT,
             "outtmpl": output_template,
             "windowsfilenames": True,
@@ -39,7 +40,7 @@ class DownloadService:
             "sleep_interval_requests": 0.75,
             # Note: We do post-processing separately now, so NO ffmpeg here in yt-dlp
             # We just download the best audio format.
-        }
+        })
         if cookie_file:
             opts["cookiefile"] = cookie_file
 

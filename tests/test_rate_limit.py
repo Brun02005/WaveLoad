@@ -45,7 +45,7 @@ def setup(qapp, monkeypatch):
         started.append(item.id), scheduler._active_downloads.add(item.id),
         queue.update_item_state(item.id, DownloadState.DOWNLOADING, ""),
         setattr(item, "last_active_time", clock.now),
-        setattr(scheduler, "_last_dispatch", clock.now)))
+        scheduler._mark_dispatch()))
     scheduler._is_running = True
     pauses = []
     scheduler.signals.paused.connect(pauses.append)
@@ -160,3 +160,41 @@ def test_a_stalled_download_is_retried(setup):
     clock.now += scheduler.stalled_timeout + 1
     scheduler._check_stalled_workers()
     assert queue.get_item("u0").state == DownloadState.RETRYING
+
+
+def test_a_big_list_goes_one_at_a_time_with_random_gaps(setup):
+    from core.config import CAREFUL_BATCH_SIZE, CAREFUL_SPACING_SECONDS
+    scheduler, _, clock, started, _ = setup
+    scheduler.set_batch_size(CAREFUL_BATCH_SIZE)
+    assert scheduler.careful and scheduler.max_downloads == 1
+    scheduler._active_downloads.clear()
+    scheduler._last_dispatch = 0.0
+    scheduler._next_gap = 0.0
+    scheduler._tick()
+    assert len(started) == 1
+    assert CAREFUL_SPACING_SECONDS[0] <= scheduler._next_gap <= CAREFUL_SPACING_SECONDS[1]
+    scheduler._active_downloads.clear()      # terminó la primera
+    clock.now += CAREFUL_SPACING_SECONDS[0] - 1
+    scheduler._tick()
+    assert len(started) == 1                 # todavía no pasó la espera
+    clock.now += CAREFUL_SPACING_SECONDS[1]
+    scheduler._tick()
+    assert len(started) == 2
+
+
+def test_a_small_list_keeps_the_normal_pace(setup):
+    from core.config import MAX_CONCURRENT_DOWNLOADS
+    scheduler, _, _, _, _ = setup
+    scheduler.set_batch_size(10)
+    assert not scheduler.careful and scheduler.max_downloads == MAX_CONCURRENT_DOWNLOADS
+
+
+def test_the_js_runtime_is_passed_when_there_is_one(monkeypatch):
+    import core.ytdlp_runtime as runtime
+    runtime.js_runtime.cache_clear()
+    monkeypatch.setattr(runtime.shutil, "which", lambda name: "C:/node.exe" if name == "node" else None)
+    assert runtime.ytdlp_options(quiet=True) == {"quiet": True, "js_runtimes": {"node": {"path": "C:/node.exe"}}}
+    runtime.js_runtime.cache_clear()
+    monkeypatch.setattr(runtime.shutil, "which", lambda name: None)
+    assert runtime.ytdlp_options(quiet=True) == {"quiet": True}
+    runtime.js_runtime.cache_clear()

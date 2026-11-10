@@ -637,6 +637,18 @@ class DownloadsWorkspace(BaseWorkspace):
 
         self.controller.start(self.current_download_urls, out_dir, use_cookies, quality,
                               audio_format=audio_format)
+        self._explain_pace(len(self.current_download_urls))
+
+    def _explain_pace(self, count: int):
+        """En una lista grande se avisa por qué va más lento: si no, parece trabada."""
+        from core.config import CAREFUL_BATCH_SIZE, CAREFUL_SPACING_SECONDS  # noqa: PLC0415
+        if count < CAREFUL_BATCH_SIZE:
+            return
+        minutes = round(count * (sum(CAREFUL_SPACING_SECONDS) / 2 + 6) / 60)
+        texto = (f"Lista grande: va de a una y con pausas, para que YouTube no la frene. "
+                 f"Unos {minutes} minutos.")
+        self.global_stats_label.setText(texto)
+        self._append_log(texto)
 
     def _cancel_download(self):
         self._pending_pairs = []

@@ -11,6 +11,7 @@ import logging
 from typing import Optional
 
 import yt_dlp
+from core.ytdlp_runtime import ytdlp_options
 
 from domain.exceptions import UnsupportedFormatError
 from core.audio_formats import YTDLP_AUDIO_FORMAT
@@ -24,12 +25,7 @@ class StreamResolverService:
     def resolve_audio_url(cls, url: str) -> str:
         """Blocking. Call off the UI thread (see workers/stream_resolve_worker.py)."""
         cookie_file = cookie_service.get_cookie_file()
-        opts = {
-            "quiet": True,
-            "no_warnings": True,
-            "noplaylist": True,
-            "format": YTDLP_AUDIO_FORMAT,
-        }
+        opts = ytdlp_options(quiet=True, no_warnings=True, noplaylist=True, format=YTDLP_AUDIO_FORMAT)
         if cookie_file:
             opts["cookiefile"] = cookie_file
 

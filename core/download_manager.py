@@ -181,6 +181,7 @@ class DownloadManager(QObject):
             self._url_to_index[url] = start_index + i
 
         self._total_batch += len(urls)
+        self.scheduler.set_batch_size(self._total_batch)
 
         worker = BatchValidationWorker(urls, output_dir, start_index, audio_format,
                                        use_cookies=use_browser_auth)

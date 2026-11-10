@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from typing import Callable, Iterable, Optional
 
 import yt_dlp
+from core.ytdlp_runtime import ytdlp_options
 
 logger = logging.getLogger(__name__)
 
@@ -133,7 +134,7 @@ _BASE_OPTIONS = {
 
 def fetch_entries(url: str, limit: int) -> list:
     """Lista sin entrar a cada resultado: es lo que hace rápida a la búsqueda."""
-    options = {**_BASE_OPTIONS, "extract_flat": True, "playlistend": limit}
+    options = ytdlp_options(**_BASE_OPTIONS, extract_flat=True, playlistend=limit)
     with yt_dlp.YoutubeDL(options) as ydl:
         info = ydl.extract_info(url, download=False)
     return [e for e in (info or {}).get("entries") or [] if e]
@@ -142,7 +143,7 @@ def fetch_entries(url: str, limit: int) -> list:
 def is_playable(url: str) -> bool:
     """Si se puede escuchar y bajar. En SoundCloud buena parte de los temas de sello
     tiene DRM, y eso sólo se sabe al pedir el tema: esos no se ofrecen."""
-    options = {**_BASE_OPTIONS, "format": "bestaudio/best"}
+    options = ytdlp_options(**_BASE_OPTIONS, format="bestaudio/best")
     try:
         with yt_dlp.YoutubeDL(options) as ydl:
             info = ydl.extract_info(url, download=False)

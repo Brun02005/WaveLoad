@@ -54,4 +54,7 @@ typing_extensions==4.16.0
 urllib3==2.8.0
 WMI==1.5.1
 yarl==1.25.1
-yt-dlp==2026.8.19
+brotli==1.2.1
+websockets==17.4
+yt-dlp==2026.10.26
+yt-dlp-ejs==0.8.0

@@ -2,7 +2,7 @@
 # Las versiones exactas con las que pasa la suite están en requirements.lock;
 # para reproducir el entorno: pip install -r requirements.lock
 pyside6>=6.12
-yt-dlp>=2026.8.19
+yt-dlp[default]>=2026.10.26
 aiohttp>=3.14
 mutagen>=1.48
 pillow>=13.0
