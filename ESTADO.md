@@ -982,3 +982,65 @@ en temas sin bombo o con graves parejos. Un cue marcado antes de este cambio que
 hasta 25 ms después del arranque del golpe. Los cues automáticos sólo se generan al pedirlos, tema
 por tema; no hay todavía marcado en lote para un set.
 **Siguiente:** lo que diga el oído; marcar en lote los temas de un set.
+
+### 2026-11-10 — unidad 24: empatar a mano sin saltos
+
+**Problema (reportado):** al empatar a mano, un clic en la onda hacía que el tema "se pasara de
+largo" y se trabara. **Causa medida:** no era rendimiento (dibujar 0,2 ms, evento de mouse 0,5 ms,
+cero cortes de audio); sonando, cada clic saltaba al punto del clic (10 clics adelantaron el tema
+~6 s, con un corte en cada uno), y el arrastre alcanzaba a la mano de a poco y seguía corriéndose
+después de soltar.
+**Hecho:** sonando, un clic ya no mueve el tema; se corre arrastrando, como un disco. El tema
+alcanza a la mano en ~100 ms (puede ir de parado al doble mientras acomoda) y la onda se dibuja
+ya en su lugar. Parado, el clic sigue llevando el punto a la línea. Ctrl + rueda: zoom.
+
+### 2026-11-10 — unidad 25: análisis más fiable y energía recalibrada
+
+**Hecho:**
+- El análisis lee el tema entero: tres tramos (a los 15 s, al 30 % y al 55 %) proponen un tempo y
+  gana el que mejor encaja con la grilla de todo el tema, si la grilla está segura (confianza ≥ 3);
+  si no, queda la estimación de siempre. El BPM sale entero cuando lo es. El tono sale del cuerpo.
+- Energía: volumen, densidad de golpes y brillo, guardados crudos en `track_analysis` y comparados
+  contra la librería por percentiles (`services/energy_calibration_service.py`). Se recalibra al
+  abrir y cuando termina un análisis, sin re-analizar.
+
+**Medido sobre una copia de la librería (88 temas):** energía antes 18 % en 10 y media 7,4;
+después repartida de 1 a 10, 6 % en 10, media 5,5. 26 BPM cambiaron ≥ 0,3: entre ellos
+"Heads Will Roll" 86,9 → 132 (la grilla lo confirma con confianza 8,3) y "DRAMATIKA!" 161,2 → 160.
+**Corregido al medir:** un solo tramo del cuerpo caía en quiebres y daba 2/3 del tempo ("Devotion"
+128 → 85,3); con tres tramos ya no. Un edit sin pulso claro pasaba a un tempo dudoso: ahora no.
+**Dato:** 5,2 s por tema (antes 2,9). Para que la librería tome esto hay que correr "Analizar
+librería" una vez. 24 tonos cambiaron; no hay forma de verificarlos sin oírlos.
+
+### 2026-11-10 — unidad 26: limpieza de nombres
+
+`services/metadata_cleanup_service.py` (sobre el `filename_cleaner_service` que existía sin
+interfaz). Botón "Limpiar nombres (N)" en la Librería con vista previa y casillas; cambia la
+librería y, en MP3, los tags del archivo (no lo renombra). Las descargas nuevas entran limpias.
+Sobre la librería propone 37 cambios. **Corregido al verificar:** cuatro reglas mal ("Tema (Mix) -
+Artista", "Tema - German Remix", canales "- Topic", cola "** Classic…") y una que no era estable:
+limpiar dos veces cambiaba otra vez. Hay una prueba de que limpiar dos veces da lo mismo.
+
+### 2026-11-10 — unidad 27: conversor de formatos
+
+Clic derecho → "Convertir a…": AIFF (CDJ), FLAC, WAV, MP3 320. Antes de convertir dice si gana,
+pierde o sólo cambia el envase, y cuánto va a ocupar. Reemplazar (el viejo a la Papelera, se
+conservan análisis, etiquetas, crates y cues) o copia aparte. Probado con FFmpeg real y con una
+pista copiada: MP3 → AIFF en 0,6 s.
+
+### 2026-11-10 — unidad 28: cues mejorados y preparación en lote
+
+"Preparar para mezclar" (clic derecho en la Librería) y "Preparar el set" (Consola): afinan el BPM
+con la grilla y marcan cues automáticos de muchos temas, sin tocar los manuales. En la Consola:
+cada botón muestra el nombre de su cue, mantener apretado un cue o "Volver" con el deck parado lo
+escucha y al soltar vuelve, y una opción marca cues solos al cargar un tema sin cues (se recuerda).
+Sobre una copia: 3 temas en 6 s; afinó "DRAMATIKA!" 161,2 → 160 y "Toxic" 128,9 → 129.
+
+### 2026-11-10 — unidad 29: el .exe
+
+PyInstaller 6.22.3 (ahora en `requirements-dev.txt`). Se armó con `WaveLoad.spec` sin cambios:
+254 MB, incluye FFmpeg y el plugin de audio de Qt. Probado en esta PC, con FFmpeg fuera del PATH y
+una copia de la librería: arranca, migra la base, midió con el análisis empaquetado los 3 temas
+que se dejaron sin medir, y cierra solo.
+**Dato:** no es una PC limpia: esta máquina tiene Python y librerías del sistema que una nueva
+puede no tener. Falta probarlo en otra computadora, y no se probó la Consola sonando desde el .exe.
