@@ -38,6 +38,9 @@ _SKIP_INTRO_SECONDS = 15.0
 # caer en un quiebre sin bombo, y ahí el BPM sale a 2/3 o a la mitad.
 _WINDOW_STARTS = (None, 0.30, 0.55)   # None es "a los 15 s"
 _BODY_SECONDS = 60.0
+# Para cambiar el BPM por el de la grilla, la grilla tiene que estar segura. Con un pulso
+# dudoso (un edit acelerado, tempo que cambia) gana la estimación de siempre.
+_GRID_TRUST = 3.0
 _ENERGY_SPAN = (0.25, 0.75)
 _ENERGY_MAX_SECONDS = 120.0
 _TARGET_SR = 22050
@@ -129,14 +132,14 @@ class AnalysisService:
             estimate = AnalysisService._estimate_bpm(window, sr, np)
             if estimate and all(abs(estimate / c - 1) > 0.01 for c in candidates):
                 candidates.append(estimate)
-        best, best_confidence = (candidates[0] if candidates else 0.0), -1.0
+        best, best_confidence = (candidates[0] if candidates else 0.0), _GRID_TRUST
         for estimate in candidates:
             try:
                 grid = estimate_grid(full, sr, bpm_hint=estimate)
             except Exception as e:  # noqa: BLE001
                 logger.debug("Sin grilla: %s", e)
                 continue
-            if grid.is_reliable and grid.confidence > best_confidence:
+            if grid.confidence > best_confidence:
                 best, best_confidence = precise_bpm(grid.bpm), grid.confidence
         return best
 
