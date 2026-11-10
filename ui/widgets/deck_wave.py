@@ -25,6 +25,7 @@ from ui.theme.colors import (
 from domain.cues import HOT, LABEL_PURPOSE, MEMORY
 
 PIXELS_PER_SECOND = 200
+ZOOM_LEVELS = (0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0)
 _DRAG_THRESHOLD_PX = 3
 WHEEL_STEP_SECONDS = 0.004
 _COLOR_FULL = (92, 98, 106)
@@ -77,6 +78,7 @@ class ZoomWave(QWidget):
     tracks_dropped = Signal(list)
     shift_requested = Signal(float)    # segundos del tema; positivo, hacia adelante
     point_clicked = Signal(float)      # segundo del tema sobre el que se hizo clic
+    zoom_requested = Signal(int)       # +1 acercar, -1 alejar
 
     def __init__(self, color: str = ACCENT, parent=None, name: str = ""):
         super().__init__(parent)
@@ -94,15 +96,16 @@ class ZoomWave(QWidget):
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.setAcceptDrops(True)
         self.setCursor(Qt.OpenHandCursor)
-        self.setToolTip("Arrastrá para correr el tema. Clic en un golpe para llevarlo a la línea. "
-                        "Rueda del mouse para el ajuste fino.")
+        self.zoom = 1.0
+        self.setToolTip("Arrastrá para correr el tema, como empujando un disco. Parado, un clic "
+                        "en un golpe lo lleva a la línea. Rueda: ajuste fino. Ctrl + rueda: zoom.")
 
     def _scale(self) -> float:
         """Píxeles por segundo del tema: si se toca más rápido, entran más segundos."""
-        return PIXELS_PER_SECOND / max(self.deck.rate, 0.01)
+        return PIXELS_PER_SECOND * self.zoom / max(self.deck.rate, 0.01)
 
     def seconds_at(self, x: float) -> float:
-        return self.deck.seconds() + (x - self.width() // 2) / self._scale()
+        return self.deck.target_seconds() + (x - self.width() // 2) / self._scale()
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton and self.deck is not None and self.deck.loaded:
@@ -125,7 +128,9 @@ class ZoomWave(QWidget):
         if self._press_x is None or event.button() != Qt.LeftButton:
             return
         self.setCursor(Qt.OpenHandCursor)
-        if not self._dragging:
+        # Sonando, un clic no hace nada: saltar a donde cayó el mouse adelantaba el tema y
+        # cortaba el sonido. Para correrlo se arrastra.
+        if not self._dragging and not self.deck.playing:
             self.point_clicked.emit(self.seconds_at(event.position().x()))
         self._press_x = None
         self._dragging = False
@@ -134,9 +139,13 @@ class ZoomWave(QWidget):
         if self.deck is None or not self.deck.loaded:
             return
         notches = event.angleDelta().y() / 120.0
-        if notches:
+        if not notches:
+            return
+        event.accept()
+        if event.modifiers() & Qt.ControlModifier:
+            self.zoom_requested.emit(1 if notches > 0 else -1)
+        else:
             self.shift_requested.emit(notches * WHEEL_STEP_SECONDS)
-            event.accept()
 
     def set_track(self, deck, waveform):
         self.deck = deck
@@ -175,7 +184,8 @@ class ZoomWave(QWidget):
         if deck is not None and deck.loaded and waveform is not None and width > 0 and height > 0:
             grid = deck.grid
             scale = self._scale()
-            now = deck.seconds()
+            # Lo que se está acomodando ya se dibuja en su lugar: la onda queda bajo la mano.
+            now = deck.target_seconds()
             seconds = now + (np.arange(width) - center_x) / scale
             indices = (seconds * waveform.rate).astype(np.int64)
             valid = (indices >= 0) & (indices < waveform.full.size)

@@ -589,6 +589,7 @@ class ConsoleWorkspace(BaseWorkspace):
         for index, wave in enumerate(self.waves):
             wave.shift_requested.connect(lambda seconds, i=index: self.shift_track(i, seconds))
             wave.point_clicked.connect(lambda seconds, i=index: self.click_on_wave(i, seconds))
+            wave.zoom_requested.connect(self.change_zoom)
         waves_box = QWidget()
         waves = QVBoxLayout(waves_box)
         waves.setContentsMargins(0, 0, 0, 4)
@@ -799,7 +800,17 @@ class ConsoleWorkspace(BaseWorkspace):
 
     def shift_track(self, index: int, seconds: float):
         self.engine.shift(index, seconds * self.engine.sample_rate)
-        self.refresh_waves()
+        # Sólo la onda que se mueve; lo demás lo refresca el reloj de la pantalla.
+        self.waves[index].update()
+
+    def change_zoom(self, direction: int):
+        """Las dos ondas con el mismo zoom: si no, no se pueden comparar."""
+        from ui.widgets.deck_wave import ZOOM_LEVELS  # noqa: PLC0415
+        current = min(range(len(ZOOM_LEVELS)), key=lambda i: abs(ZOOM_LEVELS[i] - self.wave_a.zoom))
+        level = ZOOM_LEVELS[max(0, min(len(ZOOM_LEVELS) - 1, current + direction))]
+        for wave in self.waves:
+            wave.zoom = level
+            wave.update()
 
     def click_on_wave(self, index: int, seconds: float):
         """Lleva ese punto a la línea. Si el clic cayó cerca de un golpe, al golpe."""

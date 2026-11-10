@@ -51,12 +51,15 @@ PAGES = {
         + _h("Paso a paso")
         + _steps(
             "Cargá un tema en cada deck y dejá el crossfader en el medio, para escuchar los dos.",
-            "Hacé clic en un bombo de cada onda: ese punto queda sobre la línea blanca.",
+            "Con los dos parados, hacé clic en un bombo de cada onda: ese punto queda sobre la "
+            "línea blanca.",
             "Apretá <b>Tocar los dos</b> (o la barra espaciadora). Arrancan juntos.",
             "Igualá el tempo con el control de cada deck y con <b>−</b> y <b>+</b>. Si las marcas "
             "de beat de las dos ondas se van separando, uno va más rápido; el mensaje de arriba te "
             "dice cuál y por cuánto.",
-            "Acomodá el golpe: arrastrá la onda con el mouse, usá la rueda para el ajuste fino, o "
+            "Acomodá el golpe arrastrando la onda, como empujando un disco: el tema sigue a la "
+            "mano y no salta. Sonando, un clic no lo mueve. La rueda hace el ajuste fino y "
+            "<b>Ctrl</b> + rueda acerca la onda para ver mejor. También podés "
             "mantené apretado <b>Frenar</b> o <b>Empujar</b>.",
             "Cuando coincidan, hacé la transición moviendo el crossfader y apagando "
             "<b>Graves</b> en uno de los dos.",

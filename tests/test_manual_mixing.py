@@ -461,6 +461,78 @@ class TestWaveByHand:
         assert wave.seconds_at(x) == pytest.approx(11.1, abs=0.01)
 
 
+class TestFluidWhilePlaying:
+    def test_a_click_while_playing_does_not_jump(self, console):
+        _load(console)
+        wave, deck = console.wave_a, console.engine.decks[0]
+        deck.seek(SR * 10.0)
+        deck.playing = True
+        x = wave.width() // 2 + 1.2 * PIXELS_PER_SECOND
+        _mouse(wave, QEvent.MouseButtonPress, x)
+        _mouse(wave, QEvent.MouseButtonRelease, x, Qt.LeftButton, Qt.NoButton)
+        assert deck.seconds() == pytest.approx(10.0) and deck.bend == 0.0
+
+    def test_the_wave_stays_under_the_hand_while_the_audio_catches_up(self, console):
+        _load(console)
+        wave, deck = console.wave_a, console.engine.decks[0]
+        deck.seek(SR * 10.0)
+        deck.playing = True
+        _mouse(wave, QEvent.MouseButtonPress, 300)
+        _mouse(wave, QEvent.MouseMove, 300 - 20, Qt.NoButton)   # 100 ms hacia adelante
+        _mouse(wave, QEvent.MouseButtonRelease, 300 - 20, Qt.LeftButton, Qt.NoButton)
+        assert deck.target_seconds() == pytest.approx(10.1, abs=0.001)
+        assert wave.seconds_at(wave.width() // 2) == pytest.approx(10.1, abs=0.001)
+
+    def test_the_audio_catches_up_fast_and_does_not_keep_going(self):
+        engine = _engine()
+        deck = engine.decks[0]
+        deck.seek(SR * 10.0)
+        deck.playing = True
+        engine.shift(0, SR * 0.1)
+        _run(engine, 0.15)
+        assert deck.bend == 0.0
+        before = deck.position
+        _run(engine, 1.0)
+        assert deck.position - before == pytest.approx(SR, abs=HOP * 1.1)
+
+    def test_backwards_it_catches_up_as_fast(self):
+        engine = _engine()
+        deck = engine.decks[0]
+        deck.seek(SR * 10.0)
+        deck.playing = True
+        engine.shift(0, -SR * 0.1)
+        _run(engine, 0.15)
+        assert deck.bend == 0.0
+
+    def test_a_fast_long_drag_jumps_instead_of_lagging_behind(self):
+        engine = _engine()
+        deck = engine.decks[0]
+        deck.seek(SR * 10.0)
+        deck.playing = True
+        for _ in range(30):
+            engine.shift(0, SR * 0.01)
+        assert deck.target_seconds() == pytest.approx(10.3, abs=0.001)
+        assert abs(deck.bend) < SR * 0.25
+
+    def test_ctrl_wheel_zooms_both_waves(self, console):
+        _load(console)
+        pos = QPointF(50, 20)
+        event = QWheelEvent(pos, QPointF(console.wave_a.mapToGlobal(pos.toPoint())), QPoint(0, 0),
+                            QPoint(0, 120), Qt.NoButton, Qt.ControlModifier, Qt.NoScrollPhase, False)
+        before = console.engine.decks[0].position
+        QApplication.sendEvent(console.wave_a, event)
+        assert console.wave_a.zoom == console.wave_b.zoom == 1.5
+        assert console.engine.decks[0].position == before
+
+    def test_zoom_has_limits(self, console):
+        for _ in range(20):
+            console.change_zoom(1)
+        assert console.wave_a.zoom == 4.0
+        for _ in range(20):
+            console.change_zoom(-1)
+        assert console.wave_a.zoom == 0.5
+
+
 class TestFineTempo:
     def test_the_buttons_move_a_twentieth_of_a_bpm(self, console):
         _load(console)

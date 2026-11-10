@@ -31,8 +31,10 @@ _BASS_HZ = 180.0
 _BASS_SECTIONS = 2         # un filtro de orden 4
 _TARGET_RMS = 0.18         # para que los dos temas suenen parejo
 _MAX_TRIM = 2.0
-_MAX_BEND = 0.25           # cuánto puede acelerarse o frenarse para acomodar un corrimiento
-_SHIFT_AS_JUMP_SECONDS = 0.5  # más que esto ya no es acomodar: se salta
+# Cuánto puede acelerarse o frenarse para acomodar un corrimiento: entre parado y el
+# doble. Con poco margen el tema alcanzaba tarde a la mano, y al soltar seguía corriéndose.
+_MAX_BEND = 1.0
+_SHIFT_AS_JUMP_SECONDS = 0.25  # más que esto pendiente ya no es acomodar: se salta
 _HEADROOM = 0.8
 _LIMIT_FROM = 0.8
 
@@ -143,6 +145,10 @@ class Deck:
 
     def seconds(self) -> float:
         return self.position / self.sample_rate
+
+    def target_seconds(self) -> float:
+        """Dónde va a estar cuando termine de acomodarse: lo que se dibuja bajo la mano."""
+        return (self.position + self.bend) / self.sample_rate
 
     def beat_position(self) -> Optional[float]:
         return self.grid.beat_at(self.seconds()) if self.grid else None
@@ -336,8 +342,8 @@ class MixEngine:
             if not deck.playing:
                 deck.seek(deck.position + frames)
                 deck.cue = deck.position
-            elif abs(frames) >= _SHIFT_AS_JUMP_SECONDS * self.sample_rate:
-                deck.seek(deck.position + frames)
+            elif abs(deck.bend + frames) >= _SHIFT_AS_JUMP_SECONDS * self.sample_rate:
+                deck.seek(deck.position + deck.bend + frames)
             else:
                 deck.bend += frames
 
