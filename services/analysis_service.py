@@ -30,10 +30,16 @@ _CAMELOT_MINOR = {9: "8A", 10: "3A", 11: "10A", 0: "5A", 1: "12A", 2: "7A",
                   3: "2A", 4: "9A", 5: "4A", 6: "11A", 7: "6A", 8: "1A"}
 _NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 
-# Load window: decode from the start (mp3 offset-seek is slow) and analyse the
-# body of the track, skipping the intro.
-_LOAD_SECONDS = 90.0
+# Se decodifica el tema entero (hasta este largo) y se analiza el cuerpo: en los extended
+# mix los primeros 90 s son sólo batería, y de ahí salían tonos y BPM equivocados.
+_MAX_SECONDS = 20 * 60.0
 _SKIP_INTRO_SECONDS = 15.0
+# Tres tramos: el de siempre (después de la intro corta) y dos del cuerpo. Uno solo puede
+# caer en un quiebre sin bombo, y ahí el BPM sale a 2/3 o a la mitad.
+_WINDOW_STARTS = (None, 0.30, 0.55)   # None es "a los 15 s"
+_BODY_SECONDS = 60.0
+_ENERGY_SPAN = (0.25, 0.75)
+_ENERGY_MAX_SECONDS = 120.0
 _TARGET_SR = 22050
 
 # Energy calibration: RMS of typical masters sits ~0.08 (quiet) .. 0.34 (loud).
@@ -48,6 +54,9 @@ class AnalysisResult:
     key_name: str         # e.g. "Am"
     energy: int           # coarse 1..10
     spectral_cutoff: Optional[float] = None  # Hz; None si no se pudo medir
+    # Volumen, golpes por segundo y brillo: con esto se recalibra la energía contra la
+    # librería sin volver a analizar (services/energy_calibration_service.py).
+    energy_features: Optional[tuple] = None
 
 
 class AnalysisService:
@@ -63,15 +72,24 @@ class AnalysisService:
         if not path.exists():
             raise FileNotFoundError(f"Audio file not found: {path}")
 
-        y, sr = load_audio(path, sr=_TARGET_SR, duration=_LOAD_SECONDS)
-        if y.size == 0:
+        full, sr = load_audio(path, sr=_TARGET_SR, duration=_MAX_SECONDS)
+        if full.size == 0:
             raise ValueError("Decoded audio is empty.")
-        # Trim the intro if the track is long enough to leave a usable body.
-        skip = int(_SKIP_INTRO_SECONDS * sr)
-        if y.size > skip + int(20 * sr):
-            y = y[skip:]
+        import numpy as np  # noqa: PLC0415
+        windows = AnalysisService._windows(full, sr)
+        # El tono, del cuerpo: los dos tramos de más adentro juntos, no la intro.
+        key_audio = np.concatenate(windows[1:]) if len(windows) > 1 else windows[0]
+        base = AnalysisService.analyze_samples(key_audio, sr)
+        bpm = AnalysisService._best_bpm(full, sr, windows)
 
-        base = AnalysisService.analyze_samples(y, sr)
+        from services.energy_calibration_service import measure_features  # noqa: PLC0415
+        start, end = (int(full.size * f) for f in _ENERGY_SPAN)
+        end = min(end, start + int(_ENERGY_MAX_SECONDS * sr))
+        try:
+            features = measure_features(full[start:end] if end - start > sr * 20 else full, sr)
+        except Exception as e:  # noqa: BLE001 — sin esto queda la energía de siempre
+            logger.warning("No se pudo medir la energía de %s: %s", path.name, e)
+            features = None
 
         # Se mide aparte, a la frecuencia original: el análisis trabaja a 22 kHz
         # y ahí los agudos ya no existen. Que falle no invalida lo demás.
@@ -81,8 +99,46 @@ class AnalysisService:
             logger.warning("No se pudo medir la calidad de %s: %s", path.name, e)
             cutoff = None
 
-        return AnalysisResult(bpm=base.bpm, key_camelot=base.key_camelot, key_name=base.key_name,
-                              energy=base.energy, spectral_cutoff=cutoff)
+        return AnalysisResult(bpm=bpm, key_camelot=base.key_camelot, key_name=base.key_name,
+                              energy=base.energy, spectral_cutoff=cutoff, energy_features=features)
+
+    @staticmethod
+    def _windows(full, sr: int) -> list:
+        """Los tramos que se analizan, sin repetir los que se pisan."""
+        duration = full.size / sr
+        length = int(_BODY_SECONDS * sr)
+        starts = []
+        for fraction in _WINDOW_STARTS:
+            start = _SKIP_INTRO_SECONDS if fraction is None else max(_SKIP_INTRO_SECONDS, duration * fraction)
+            if duration - start < 20.0:
+                continue
+            if all(abs(start - other) >= _BODY_SECONDS / 2 for other in starts):
+                starts.append(start)
+        if not starts:
+            return [full[:length]]
+        return [full[int(s * sr):int(s * sr) + length] for s in starts]
+
+    @staticmethod
+    def _best_bpm(full, sr: int, windows: list) -> float:
+        """Cada tramo propone un tempo, y gana el que mejor encaja con los golpes de todo
+        el tema. Con eso un quiebre no decide el BPM, y sale con la precisión de la grilla."""
+        import numpy as np  # noqa: PLC0415
+        from services.beatgrid_service import estimate_grid, precise_bpm  # noqa: PLC0415
+        candidates = []
+        for window in windows:
+            estimate = AnalysisService._estimate_bpm(window, sr, np)
+            if estimate and all(abs(estimate / c - 1) > 0.01 for c in candidates):
+                candidates.append(estimate)
+        best, best_confidence = (candidates[0] if candidates else 0.0), -1.0
+        for estimate in candidates:
+            try:
+                grid = estimate_grid(full, sr, bpm_hint=estimate)
+            except Exception as e:  # noqa: BLE001
+                logger.debug("Sin grilla: %s", e)
+                continue
+            if grid.is_reliable and grid.confidence > best_confidence:
+                best, best_confidence = precise_bpm(grid.bpm), grid.confidence
+        return best
 
     @staticmethod
     def analyze_samples(y, sr: int) -> AnalysisResult:

@@ -136,6 +136,7 @@ class DatabaseManager:
                 self._migrate_collections_schema(conn)
                 self._migrate_spectral_cutoff(conn)
                 self._migrate_track_cues(conn)
+                self._migrate_energy_features(conn)
                 conn.commit()
                 logger.info("Database migrations completed successfully.")
         except Exception as e:
@@ -212,6 +213,13 @@ class DatabaseManager:
         if "spectral_cutoff_hz" not in existing:
             conn.execute("ALTER TABLE track_analysis ADD COLUMN spectral_cutoff_hz REAL")
             logger.info("Migration: Added column 'spectral_cutoff_hz' to track_analysis.")
+
+    def _migrate_energy_features(self, conn: sqlite3.Connection):
+        """Migration: las medidas crudas de la energía, para recalibrarla sin re-analizar."""
+        existing = {row[1] for row in conn.execute("PRAGMA table_info(track_analysis)").fetchall()}
+        for column in ("energy_rms_db", "energy_onset_rate", "energy_brightness"):
+            if column not in existing:
+                conn.execute(f"ALTER TABLE track_analysis ADD COLUMN {column} REAL")
 
     def _migrate_track_cues(self, conn: sqlite3.Connection):
         """Migration: hot cues y memorias. Sólo agrega una tabla; borrar un track se

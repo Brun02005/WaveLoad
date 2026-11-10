@@ -45,6 +45,7 @@ class AnalysisCoordinator(QObject):
     # Resumen de una corrida de librería que terminó con fallos.
     batch_finished = Signal(int, int)     # analizados, fallidos
     quality_ready = Signal(str)           # track_id cuya calidad se acaba de medir
+    energy_recalibrated = Signal(list)    # ids cuya energía cambió al comparar con la librería
 
     def __init__(self, repository: TrackRepository):
         super().__init__()
@@ -67,6 +68,8 @@ class AnalysisCoordinator(QObject):
         self._failed = 0
         self._engine_error: Optional[str] = None
         self._engine_checked = False
+        # Lo pone la ventana. Recalibra la energía cuando no queda nada por analizar.
+        self.energy_calibrator = None
 
     def engine_error(self) -> Optional[str]:
         if not self._engine_checked:
@@ -180,6 +183,7 @@ class AnalysisCoordinator(QObject):
             self.repository.save_analysis(
                 uuid.UUID(track_id), result.bpm, result.key_camelot, result.energy,
                 spectral_cutoff=result.spectral_cutoff,
+                energy_features=getattr(result, "energy_features", None),
             )
         except Exception as e:
             logger.error(f"Failed to persist analysis for {track_id}: {e}")
@@ -202,8 +206,23 @@ class AnalysisCoordinator(QObject):
     def _on_failed(self, track_id: str, error: str):
         self._advance(track_id, failed=True)
 
+    def recalibrate_energy(self) -> list:
+        if self.energy_calibrator is None:
+            return []
+        try:
+            changed = self.energy_calibrator.recalibrate()
+        except Exception as e:  # noqa: BLE001 — la energía vieja sigue sirviendo
+            logger.error(f"No se pudo recalibrar la energía: {e}")
+            return []
+        if changed:
+            self.energy_recalibrated.emit(changed)
+        return changed
+
     def _advance(self, track_id: str, failed: bool):
         self._in_flight.discard(track_id)
+        # Cada tema nuevo mueve la escala: se recalibra cuando no queda nada en cola.
+        if not self._in_flight:
+            self.recalibrate_energy()
         if track_id not in self._batch:
             return
         self._batch.discard(track_id)

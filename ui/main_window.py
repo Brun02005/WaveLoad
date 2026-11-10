@@ -75,6 +75,13 @@ class MainWindow(QMainWindow):
         self.analysis_coordinator.quality_ready.connect(self._on_track_relocated)
         self.analysis_coordinator.engine_unavailable.connect(self._on_analysis_unavailable)
         self.analysis_coordinator.batch_finished.connect(self._on_analysis_batch_finished)
+        from services.energy_calibration_service import EnergyCalibrator  # noqa: PLC0415
+        self.analysis_coordinator.energy_calibrator = EnergyCalibrator(
+            self.track_repository.db, self.tagging_service,
+        )
+        self.analysis_coordinator.energy_recalibrated.connect(
+            lambda ids: [self._on_track_relocated(i) for i in ids]
+        )
         self._analysis_warning_shown = False
 
         # 2. Build the App Shell
@@ -202,6 +209,12 @@ class MainWindow(QMainWindow):
         self.track_actions.track_prepared.connect(self._on_track_relocated)
         self.track_actions.track_prepared.connect(self.console_ws.reload_cues)
         self.library_ws.prep_cancelled.connect(self.track_actions.cancel_prepare)
+        self.library_ws.cleanup_requested.connect(self._on_cleanup_names)
+        from infrastructure.recycle_bin import send_to_recycle_bin  # noqa: PLC0415
+        from services.conversion_service import ConversionService  # noqa: PLC0415
+        self.track_actions.conversion_service = ConversionService(self.track_repository, send_to_recycle_bin)
+        self.track_actions.convert_progress.connect(self.library_ws.set_convert_progress)
+        self.library_ws.convert_cancelled.connect(self.track_actions.cancel_convert)
         self.console_ws.browser.prepare_requested.connect(self.track_actions.prepare)
         # La opción de marcar cues al cargar se recuerda entre sesiones.
         self.console_ws.browser.auto_cues.setChecked(self.settings_service.get_auto_cues_on_load())
@@ -248,6 +261,8 @@ class MainWindow(QMainWindow):
 
         # 4. Lo que todavía no tiene su calidad medida se mide en segundo plano.
         self.analysis_coordinator.measure_missing_quality(domain_tracks)
+        # La escala de energía depende de toda la librería: se pone al día al abrir.
+        self.analysis_coordinator.recalibrate_energy()
 
     def _on_domain_track_created(self, event):
         """Bridge between Domain background events and the UI thread."""
@@ -295,6 +310,25 @@ class MainWindow(QMainWindow):
         y el tono se calcularon sobre el audio viejo."""
         self._on_track_relocated(track_id)
         self.analysis_coordinator.analyze_track(track_id, new_path)
+
+    def _on_cleanup_names(self, fixes: list):
+        """Muestra los cambios propuestos y aplica los que el usuario dejó tildados."""
+        from services.library_service import audio_path  # noqa: PLC0415
+        from services.metadata_cleanup_service import write_file_tags  # noqa: PLC0415
+        from ui.dialogs.metadata_cleanup_dialog import MetadataCleanupDialog  # noqa: PLC0415
+        if not fixes:
+            return
+        dialog = MetadataCleanupDialog(fixes, self)
+        if dialog.exec() != MetadataCleanupDialog.DialogCode.Accepted:
+            return
+        import uuid  # noqa: PLC0415
+        for fix in dialog.selected():
+            self.track_repository.update_names(fix.track_id, fix.new_title, fix.new_artist)
+            track = self.track_repository.get_by_id(uuid.UUID(fix.track_id))
+            path = audio_path(track) if track else None
+            if path is not None:
+                write_file_tags(path, fix.new_title, fix.new_artist)
+            self._on_track_relocated(fix.track_id)
 
     def _on_track_relocated(self, track_id: str):
         """Redibuja la fila de una pista que cambió (archivo o calidad medida)."""

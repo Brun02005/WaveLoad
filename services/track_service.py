@@ -35,10 +35,12 @@ class TrackService:
                 logger.warning(f"Track already exists in repository, skipping: {event.final_mp3_path}")
                 return
 
+            from services.metadata_cleanup_service import propose  # noqa: PLC0415
+            names = propose("", event.title or "", event.uploader or "")
             track = Track(
                 id=uuid.uuid4(),
-                title=event.title,
-                artist=event.uploader,
+                title=names.new_title or event.title,
+                artist=names.new_artist or event.uploader,
                 duration=event.duration,
                 source_platform="youtube",
                 source_url=event.item_id

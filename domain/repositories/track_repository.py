@@ -65,6 +65,9 @@ class TrackRepository(ABC):
         pass
 
     @abstractmethod
+    def update_names(self, track_id, title: str, artist: str) -> None:
+        raise NotImplementedError
+
     def save_bpm(self, track_id, bpm: float) -> None:
         raise NotImplementedError
 

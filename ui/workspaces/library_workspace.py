@@ -16,6 +16,7 @@ from ui.theme.icons import Icons
 from ui.components.tables import WLTrackTable
 from ui.components.empty_state import WLEmptyState
 from ui.mappers.track_mapper import improvable
+from services.metadata_cleanup_service import plan as cleanup_plan
 
 
 class LibraryWorkspace(BaseWorkspace):
@@ -41,6 +42,9 @@ class LibraryWorkspace(BaseWorkspace):
     improve_cancelled = Signal()
     # Cancelar la preparación en curso
     prep_cancelled = Signal()
+    # Revisar los nombres que se pueden limpiar
+    cleanup_requested = Signal(list)
+    convert_cancelled = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -95,6 +99,15 @@ class LibraryWorkspace(BaseWorkspace):
             lambda: self.improve_requested.emit(self._improvable_tracks())
         )
         header_layout.addWidget(self.btn_improve)
+        self.btn_cleanup = WLSecondaryButton("", icon=Icons.EDIT)
+        self.btn_cleanup.setToolTip("Corrige artistas como \"Maxx - Topic\" y títulos con "
+                                    "\"(Official Video)\" o el artista adentro. Antes de aplicar "
+                                    "te muestra cada cambio.")
+        self.btn_cleanup.setVisible(False)
+        self.btn_cleanup.clicked.connect(
+            lambda: self.cleanup_requested.emit(cleanup_plan(self.get_all_track_dicts()))
+        )
+        header_layout.addWidget(self.btn_cleanup)
         self.lbl_improve = QLabel("")
         self.lbl_improve.setObjectName("wl_caption")
         self.lbl_improve.setVisible(False)
@@ -182,18 +195,26 @@ class LibraryWorkspace(BaseWorkspace):
             self.lbl_improve.setText(f"Volviendo a descargar {done} de {total}…")
         self._update_count()
 
-    def set_prep_progress(self, done: int, total: int):
+    def set_prep_progress(self, done: int, total: int, verb: str = "Preparando para mezclar"):
+        """Progreso de un trabajo de fondo: preparar o convertir. Uno a la vez en pantalla."""
         busy = bool(total)
         self.lbl_prep.setVisible(busy)
         self.btn_prep_cancel.setVisible(busy)
         self.btn_prep_cancel.setEnabled(True)
+        self._prep_verb = verb
         if busy:
-            self.lbl_prep.setText(f"Preparando para mezclar {done} de {total}…")
+            self.lbl_prep.setText(f"{verb} {done} de {total}…")
+
+    def set_convert_progress(self, done: int, total: int):
+        self.set_prep_progress(done, total, "Convirtiendo")
 
     def _on_prep_cancel(self):
         self.btn_prep_cancel.setEnabled(False)
         self.lbl_prep.setText("Terminando la que está en curso…")
-        self.prep_cancelled.emit()
+        if getattr(self, "_prep_verb", "").startswith("Convirtiendo"):
+            self.convert_cancelled.emit()
+        else:
+            self.prep_cancelled.emit()
 
     def _on_improve_cancel(self):
         self.btn_improve_cancel.setEnabled(False)
@@ -241,6 +262,9 @@ class LibraryWorkspace(BaseWorkspace):
             ayuda.append("Calidad baja: sus agudos cortan antes de 17 kHz, aunque el "
                          "archivo diga otra cosa. En un equipo grande se nota.")
         self.lbl_library_title.setToolTip("\n".join(ayuda))
+        sucios = len(cleanup_plan(self.get_all_track_dicts()))
+        self.btn_cleanup.setVisible(bool(sucios))
+        self.btn_cleanup.setText(f"Limpiar nombres ({sucios})")
         mejorables = len(self._improvable_tracks())
         self.btn_improve.setVisible(bool(mejorables) and not self._improving)
         self.btn_improve.setText(f"Mejorar calidad ({mejorables})")

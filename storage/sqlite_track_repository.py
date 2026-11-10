@@ -240,6 +240,13 @@ class SqliteTrackRepository(TrackRepository):
                 (str(track_id), spectral_cutoff, datetime.now(timezone.utc).isoformat()),
             )
 
+    def update_names(self, track_id, title: str, artist: str) -> None:
+        with self.db.get_connection() as conn:
+            conn.execute(
+                "UPDATE tracks SET title = ?, artist = ?, updated_at = ? WHERE id = ?",
+                (title, artist or None, datetime.now(timezone.utc).isoformat(), str(track_id)),
+            )
+
     def save_bpm(self, track_id, bpm: float) -> None:
         """Corrige sólo el BPM, sin tocar tono, energía ni calidad."""
         with self.db.get_connection() as conn:
@@ -250,7 +257,8 @@ class SqliteTrackRepository(TrackRepository):
             )
 
     def save_analysis(self, track_id: uuid.UUID, bpm: float, key_camelot: str, energy: int,
-                      spectral_cutoff: Optional[float] = None) -> None:
+                      spectral_cutoff: Optional[float] = None,
+                      energy_features: Optional[tuple] = None) -> None:
         """Upserts the musical analysis for a track into the track_analysis table.
 
         Un corte que no se pudo medir no borra el que ya estaba.
@@ -260,17 +268,21 @@ class SqliteTrackRepository(TrackRepository):
                 conn.execute(
                     '''
                     INSERT INTO track_analysis
-                        (track_id, bpm, musical_key, energy_level, spectral_cutoff_hz, analyzed_at)
-                    VALUES (?, ?, ?, ?, ?, ?)
+                        (track_id, bpm, musical_key, energy_level, spectral_cutoff_hz, analyzed_at,
+                         energy_rms_db, energy_onset_rate, energy_brightness)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(track_id) DO UPDATE SET
                         bpm=excluded.bpm,
                         musical_key=excluded.musical_key,
                         energy_level=excluded.energy_level,
                         spectral_cutoff_hz=COALESCE(excluded.spectral_cutoff_hz, spectral_cutoff_hz),
-                        analyzed_at=excluded.analyzed_at
+                        analyzed_at=excluded.analyzed_at,
+                        energy_rms_db=COALESCE(excluded.energy_rms_db, energy_rms_db),
+                        energy_onset_rate=COALESCE(excluded.energy_onset_rate, energy_onset_rate),
+                        energy_brightness=COALESCE(excluded.energy_brightness, energy_brightness)
                     ''',
                     (str(track_id), bpm, key_camelot, energy, spectral_cutoff,
-                     datetime.now(timezone.utc).isoformat())
+                     datetime.now(timezone.utc).isoformat(), *(energy_features or (None, None, None)))
                 )
                 conn.commit()
         except Exception as e:
