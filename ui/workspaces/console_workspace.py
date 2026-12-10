@@ -264,12 +264,15 @@ class DeckPanel(QFrame):
         self.btn_memory.setToolTip("Marca este punto para volver. La primera memoria es donde "
                                    "entra el tema; la última, donde empieza a salir.")
         self.btn_memory.clicked.connect(self._on_add_memory)
+        self.btn_memory.setMinimumWidth(self.btn_memory.sizeHint().width())
         memories.addWidget(self.btn_memory, 1)
-        self.btn_memory_previous = WLSecondaryButton("Anterior")
+        # Flechas en vez de "Anterior"/"Siguiente": con el texto completo no
+        # entraban los cuatro botones y "Guardar memoria" quedaba cortado.
+        self.btn_memory_previous = WLSecondaryButton(icon=Icons.ARROW_LEFT)
         self.btn_memory_previous.setToolTip("Ir a la memoria anterior")
         self.btn_memory_previous.clicked.connect(lambda: self._go_to_memory(-1))
         memories.addWidget(self.btn_memory_previous)
-        self.btn_memory_next = WLSecondaryButton("Siguiente")
+        self.btn_memory_next = WLSecondaryButton(icon=Icons.ARROW_RIGHT)
         self.btn_memory_next.setToolTip("Ir a la memoria siguiente")
         self.btn_memory_next.clicked.connect(lambda: self._go_to_memory(1))
         memories.addWidget(self.btn_memory_next)
