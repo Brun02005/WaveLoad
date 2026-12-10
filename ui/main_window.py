@@ -200,6 +200,7 @@ class MainWindow(QMainWindow):
         self.track_actions.track_relocated.connect(self._on_track_relocated)
         self.track_actions.tags_changed.connect(self._on_tags_changed)
         self.track_actions.redownload_progress.connect(self.library_ws.set_improve_progress)
+        self.track_actions.redownload_waiting.connect(self.library_ws.set_improve_waiting)
         from services.track_prep_service import TrackPrepService  # noqa: PLC0415
         self.track_actions.prep_service = TrackPrepService(
             self.track_repository, self.cue_repository, self.tagging_service,

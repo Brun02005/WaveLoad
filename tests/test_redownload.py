@@ -10,7 +10,7 @@ from domain.track import AssetType, Track, TrackAsset
 from infrastructure.database import DatabaseManager
 from services.cookie_service import CookieService
 from services.redownload_service import (
-    CANCELLED, FAILED, IMPROVED, NO_GAIN, RedownloadService, is_eligible,
+    CANCELLED, FAILED, IMPROVED, NO_GAIN, RATE_LIMITED, RedownloadService, is_eligible,
 )
 from services.tagging_service import TaggingService
 from storage.sqlite_track_repository import SqliteTrackRepository
@@ -272,3 +272,90 @@ class TestSharedCookieSession:
         servicio.cleanup_session()
         servicio.cleanup_session()
         assert borrados == ["cookies.txt"]
+
+
+BOT = "ERROR: [youtube] abc: Sign in to confirm you’re not a bot. Use --cookies-from-browser"
+
+
+class TestManyAtOnceGoSlowly:
+    """125 pistas sin archivo: de a una, con esperas, y si YouTube frena, pausa."""
+
+    def _harness(self, repo, n, music):
+        from core.config import CAREFUL_BATCH_SIZE
+        h = Harness(repo)
+        h.sleeps = []
+        h.service._sleep = h.sleeps.append
+        tracks = [_track(repo, music, name=f"T{i}", with_file=False) for i in range(max(n, CAREFUL_BATCH_SIZE))]
+        return h, tracks
+
+    def test_a_big_batch_goes_one_by_one_with_random_gaps(self, repo, music):
+        from core.config import CAREFUL_SPACING_SECONDS
+        h, tracks = self._harness(repo, 0, music)
+        activos, maximo = [0], [0]
+        original = h.download
+
+        def contar(url, folder):
+            activos[0] += 1
+            maximo[0] = max(maximo[0], activos[0])
+            try:
+                return original(url, folder)
+            finally:
+                activos[0] -= 1
+
+        h.service._download = contar
+        resultados = h.service.redownload_many(tracks)
+        assert maximo[0] == 1 and all(r.status == IMPROVED for r in resultados)
+        assert len(h.sleeps) == len(tracks) - 1
+        assert all(CAREFUL_SPACING_SECONDS[0] <= s <= CAREFUL_SPACING_SECONDS[1] for s in h.sleeps)
+
+    def test_a_block_pauses_and_retries_the_same_track(self, repo, music):
+        from core.config import RATE_LIMIT_PAUSES
+        h, tracks = self._harness(repo, 0, music)
+        original = h.download
+        bloqueos = {"quedan": 1}
+
+        def frena_una_vez(url, folder):
+            if bloqueos["quedan"]:
+                bloqueos["quedan"] -= 1
+                raise RuntimeError(BOT)
+            return original(url, folder)
+
+        h.service._download = frena_una_vez
+        esperas = []
+        resultados = h.service.redownload_many(tracks, on_wait=esperas.append)
+        assert all(r.status == IMPROVED for r in resultados)
+        assert esperas[0] == RATE_LIMIT_PAUSES[0] and esperas[-1] == 0
+        assert h.sleeps.count(1) == RATE_LIMIT_PAUSES[0]
+
+    def test_when_youtube_does_not_let_go_it_fails_with_a_reason(self, repo, music):
+        h, tracks = self._harness(repo, 0, music)
+
+        def siempre_frena(url, folder):
+            raise RuntimeError(BOT)
+
+        h.service._download = siempre_frena
+        resultados = h.service.redownload_many(tracks[:1] + tracks[1:])
+        assert resultados[0].status == FAILED and "muchas seguidas" in resultados[0].message
+        assert RATE_LIMITED not in {r.status for r in resultados}
+
+    def test_cancelling_during_a_pause_stops(self, repo, music):
+        h, tracks = self._harness(repo, 0, music)
+        cancelar = threading.Event()
+
+        def frena(url, folder):
+            raise RuntimeError(BOT)
+
+        h.service._download = frena
+        h.service._sleep = lambda s: cancelar.set()
+        resultados = h.service.redownload_many(tracks, cancelled=cancelar)
+        assert {r.status for r in resultados} == {CANCELLED}
+
+    def test_a_small_batch_never_reports_a_pause_as_a_status(self, repo, music):
+        h = Harness(repo)
+        track = _track(repo, music)
+
+        def frena(url, folder):
+            raise RuntimeError(BOT)
+
+        h.service._download = frena
+        assert h.service.redownload_many([track])[0].status == FAILED

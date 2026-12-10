@@ -192,8 +192,20 @@ class LibraryWorkspace(BaseWorkspace):
         self.btn_improve_cancel.setVisible(self._improving)
         self.btn_improve_cancel.setEnabled(True)
         if self._improving:
+            self._improve_counts = (done, total)
             self.lbl_improve.setText(f"Volviendo a descargar {done} de {total}…")
         self._update_count()
+
+    def set_improve_waiting(self, seconds: int):
+        """YouTube frenó la tanda: se dice cuánto falta, para que no parezca colgada."""
+        if not self._improving:
+            return
+        if seconds:
+            minutes, rest = divmod(seconds, 60)
+            self.lbl_improve.setText(f"YouTube pidió una pausa. Sigo en {minutes}:{rest:02d}…")
+        else:
+            done, total = getattr(self, "_improve_counts", (0, 0))
+            self.lbl_improve.setText(f"Volviendo a descargar {done} de {total}…")
 
     def set_prep_progress(self, done: int, total: int, verb: str = "Preparando para mezclar"):
         """Progreso de un trabajo de fondo: preparar o convertir. Uno a la vez en pantalla."""
