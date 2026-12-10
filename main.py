@@ -73,8 +73,19 @@ def main() -> None:
         _setup_logging()
         from core.config import expose_bundled_binaries  # noqa: PLC0415
         expose_bundled_binaries()
+
+        # Una sola copia por librería: dos ventanas sobre la misma base se pisan.
+        from core.config import BASE_DIR  # noqa: PLC0415
+        from core.single_instance import SingleInstance, bring_to_front  # noqa: PLC0415
+        instance = SingleInstance(BASE_DIR)
+        if not instance.acquire():
+            logger.info("WaveLoad ya estaba abierto: se trae esa ventana al frente.")
+            sys.exit(0)
+        app.aboutToQuit.connect(instance.release)
+
         from ui.main_window import MainWindow  # noqa: PLC0415
         window = MainWindow()
+        instance.activation_requested.connect(lambda: bring_to_front(window))
         window.show()
         logger.info("WaveLoad started successfully.")
         sys.exit(app.exec())

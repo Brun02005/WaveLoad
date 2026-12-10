@@ -39,3 +39,6 @@ resumen_waveload_v3.txt
 limpieza_metadata_preview.txt
 PLAN_VERSION_FINAL.md
 .claude/
+
+# Candado de instancia única (lo crea la app al abrir)
+waveload.lock
