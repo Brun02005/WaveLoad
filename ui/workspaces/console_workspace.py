@@ -8,7 +8,7 @@ subir o bajar de tempo. La lógica está en ``services/mix_engine.py``; esto es 
 from typing import Callable, Optional
 
 from PySide6.QtCore import Qt, QThreadPool, QTimer, Signal
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtGui import QFont, QFontMetrics, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QComboBox, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QSplitter, QVBoxLayout, QWidget,
 )
@@ -72,14 +72,14 @@ class _HotCuePad(QPushButton):
     def __init__(self, slot: int):
         super().__init__(str(slot + 1))
         self.slot = slot
+        self._label = ""
         self.setFixedHeight(36)
         self.setCursor(Qt.PointingHandCursor)
         self.setContextMenuPolicy(Qt.CustomContextMenu)
         self.show_state(None)
 
     def show_state(self, cue):
-        label = _SHORT_LABELS.get(cue.label, cue.label) if cue is not None else ""
-        self.setText(f"{self.slot + 1}\n{label}" if label else str(self.slot + 1))
+        self._label = _SHORT_LABELS.get(cue.label, cue.label) if cue is not None else ""
         if cue is None:
             self.setToolTip(f"Hot cue {self.slot + 1}: clic para marcar este punto")
             self.setStyleSheet(
@@ -95,8 +95,28 @@ class _HotCuePad(QPushButton):
                             f"Con el deck parado, mantenelo apretado para escucharlo.{why}")
             self.setStyleSheet(
                 f"QPushButton {{ color: {TEXT_INVERSE}; background-color: {HOT_CUE_COLORS[self.slot]};"
-                " font-weight: 700; font-size: 11px; border: none; border-radius: 6px; }"
+                " font-weight: 700; font-size: 11px; border: none; border-radius: 6px;"
+                " padding: 0px 3px; }"
             )
+        self._refresh_text()
+
+    def _refresh_text(self):
+        """El nombre se achica con "…" si el botón es angosto: cortado al medio
+        ("ntrad") no se entiende. El nombre completo queda en el tooltip."""
+        if not self._label:
+            self.setText(str(self.slot + 1))
+            return
+        # La misma letra que pone la hoja de estilo del pad lleno (11 px, negrita).
+        font = QFont(self.font())
+        font.setPixelSize(11)
+        font.setBold(True)
+        room = max(self.width() - 8, 10)
+        label = QFontMetrics(font).elidedText(self._label, Qt.ElideRight, room)
+        self.setText(f"{self.slot + 1}\n{label}")
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._refresh_text()
 
 
 def _toggle(text: str, tooltip: str) -> QPushButton:
