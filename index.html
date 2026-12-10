@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<title>WaveLoad para DJs</title>
+<meta name="claude:search" content="Landing de WaveLoad, una app de escritorio para Windows que ayuda a DJs a conseguir temas, medir BPM, tonalidad Camelot y energía, armar el orden de un set en un grafo y probar transiciones en dos decks. Fondo casi negro con verde lima, capturas reales de la app y una rueda Camelot que se toca para ver qué tonos mezclan.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Bajá tus temas, medí BPM, tonalidad y energía, armá el orden del set y probá cada transición en dos decks. Para Windows.">
+<meta name="theme-color" content="#0A0A08">
+<meta property="og:type" content="website">
+<meta property="og:title" content="WaveLoad: del link al set armado">
+<meta property="og:description" content="Bajá tus temas, medí BPM, tonalidad y energía, armá el orden del set y probá cada transición en dos decks. Para Windows.">
+<meta property="og:image" content="img/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="img/waveload-icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,500..900&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE  occasion: a club flyer that is also an honest product page, sober copy
+   IDEA   the booth readout: the page reads like the app's own decks, BPM and Camelot chips, waveform as the rail
+   PICTURE the real Consola screenshot, full width under the headline; later the Camelot wheel you can tap
+   COLOUR brand: near-black ground, cream ink, lime #C3F822 for deck A and actions, orange #EFA63C for deck B
+   TYPE   Archivo expanded 800 for headlines (flyer lettering), Inter for text (the app's face), JetBrains Mono for readouts
+   LAYOUT laptop: headline left, deck readouts right, screenshot spanning below; phone: headline, CTA, screenshot, readouts */
+:root{color-scheme:dark;--bg:#0A0A08;--s1:#100F0D;--s2:#191815;--s3:#23221E;--line:#2E2D28;--ink:#F4EDE1;--ink2:#ADA79B;--mute:#918C81;--lime:#C3F822;--lime2:#D3FB5C;--limeSoft:#2A350A;--orange:#EFA63C;--red:#F5574A}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:76px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,"Segoe UI",system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+img{max-width:100%;display:block;height:auto}
+a{color:inherit}
+h1,h2,h3{font-family:Archivo,Inter,sans-serif;font-stretch:112%;font-weight:800;letter-spacing:-.02em;line-height:1.05;margin:0;text-wrap:balance}
+h1{font-size:clamp(40px,6.2vw,78px)}
+h2{font-size:clamp(30px,3.6vw,46px)}
+h3{font-size:20px;font-stretch:105%;letter-spacing:-.01em;line-height:1.2}
+p{margin:0}
+.wrap{max-width:1240px;margin:0 auto}
+.band{padding:clamp(56px,7vw,104px) max(5vw,16px)}
+.lead{font-size:clamp(17px,1.5vw,19px);color:var(--ink2);max-width:60ch}
+.mono{font-family:"JetBrains Mono",Consolas,monospace;font-variant-numeric:tabular-nums}
+.btn{display:inline-flex;align-items:center;gap:10px;min-height:48px;padding:0 22px;border-radius:10px;font-weight:600;text-decoration:none;white-space:nowrap;transition:background .15s,border-color .15s}
+.btn.primary{background:var(--lime);color:#0A0A08}
+.btn.primary:hover{background:var(--lime2)}
+.btn.ghost{border:1px solid var(--line);color:var(--ink)}
+.btn.ghost:hover{border-color:var(--mute)}
+.btn svg{width:18px;height:18px;flex:none}
+:focus-visible{outline:2px solid var(--lime);outline-offset:3px;border-radius:6px}
+.shot{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--s1);box-shadow:0 30px 80px -40px rgba(195,248,34,.18)}
+.key{display:inline-flex;align-items:center;justify-content:center;min-width:44px;height:26px;padding:0 9px;border-radius:13px;font:700 13px "JetBrains Mono",monospace}
+/* nav */
+.nav{position:sticky;top:0;z-index:10;background:rgba(10,10,8,.86);backdrop-filter:blur(10px);border-bottom:1px solid var(--s2)}
+.nav .wrap{display:flex;align-items:center;gap:28px;padding:12px max(5vw,16px);max-width:calc(1240px + 10vw)}
+.logo{height:22px;width:auto}
+.nav nav{display:flex;gap:22px;margin-left:auto;flex-wrap:wrap}
+.nav nav a{color:var(--ink2);text-decoration:none;font-size:15px}
+.nav nav a:hover{color:var(--ink)}
+.nav .btn{min-height:40px;padding:0 16px;font-size:15px}
+/* hero */
+.hero{padding-top:clamp(40px,6vw,88px);padding-bottom:0}
+.hero-top{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:clamp(28px,4vw,64px);align-items:end}
+.hero h1 span{color:var(--lime)}
+.hero .lead{margin-top:22px}
+.ctas{display:flex;flex-wrap:wrap;gap:12px;margin-top:30px}
+.req{margin-top:14px;color:var(--mute);font-size:14px}
+.readout{background:var(--s1);border:1px solid var(--line);border-radius:14px;padding:18px 20px}
+.deck{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 14px;align-items:center;padding:12px 0}
+.deck+.deck{border-top:1px solid var(--s2)}
+.badge{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font:700 14px Inter,sans-serif;grid-row:span 2}
+.deck .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.deck .a{color:var(--mute);font-size:14px;grid-column:2}
+.deck .bpm{font-size:30px;font-weight:700;grid-row:span 2;text-align:right;line-height:1}
+.deck .bpm small{display:block;font-size:11px;color:var(--mute);font-weight:500;margin-top:4px}
+.advice{margin-top:10px;padding-top:14px;border-top:1px solid var(--s2);font-size:14px;color:var(--ink2)}
+.advice b{color:var(--lime);font-weight:600}
+.hero-shot{margin-top:clamp(36px,5vw,64px)}
+/* flow */
+.flow h2{max-width:20ch}
+.rail{position:relative;height:120px;margin:44px 0 8px}
+.rail svg{position:absolute;inset:0;width:100%;height:100%}
+.stations{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:28px}
+.station .tag{display:inline-block;font:700 13px "JetBrains Mono",monospace;color:#0A0A08;background:var(--lime);border-radius:6px;padding:3px 8px;margin-bottom:14px}
+.station p{color:var(--ink2);margin-top:8px;font-size:15.5px}
+.station .read{margin-top:12px;font-size:13px;color:var(--mute)}
+/* feature rows */
+.feat{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(28px,5vw,72px);align-items:center}
+.feat.flip{grid-template-columns:minmax(0,7fr) minmax(0,5fr)}
+.feat.flip .copy{order:2}
+.copy p{color:var(--ink2);margin-top:16px}
+.copy ul{list-style:none;padding:0;margin:22px 0 0;display:grid;gap:12px}
+.copy li{padding-left:22px;position:relative;color:var(--ink2)}
+.copy li::before{content:"";position:absolute;left:0;top:.62em;width:10px;height:2px;background:var(--lime)}
+.copy li b{color:var(--ink);font-weight:600}
+.legend{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:20px;font-size:14px;color:var(--ink2)}
+.legend span::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:8px;background:var(--c)}
+.alt{background:var(--s1);border-block:1px solid var(--s2)}
+.wide-shot{margin-top:40px}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(24px,4vw,64px);align-items:start}
+.cols p{color:var(--ink2);margin-top:16px}
+.cols .copy p:first-child{margin-top:0}
+/* camelot */
+.wheel-wrap{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:clamp(28px,5vw,72px);align-items:center}
+.wheel{position:relative;aspect-ratio:1;max-width:480px;width:100%;margin-inline:auto}
+.wheel svg{width:100%;height:100%;display:block}
+.wheel path{cursor:pointer;transition:opacity .2s}
+.wheel text{pointer-events:none;font:700 15px "JetBrains Mono",monospace}
+.wheel .center{font:800 34px Archivo,sans-serif;font-stretch:112%}
+.verdict{margin-top:22px;font-size:18px}
+.verdict .key{margin:0 2px}
+.matches{display:grid;gap:10px;margin-top:18px}
+.matches div{display:grid;grid-template-columns:64px minmax(0,1fr);gap:14px;align-items:center;color:var(--ink2);font-size:15px}
+/* extra */
+.extra{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--line);margin-top:40px}
+.extra div{padding:24px 24px 0 0}
+.extra div+div{padding-left:24px;border-left:1px solid var(--s2)}
+.extra p{color:var(--ink2);font-size:15px;margin-top:8px}
+/* faq */
+.faq{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);gap:clamp(28px,5vw,72px)}
+details{border-bottom:1px solid var(--line)}
+summary{list-style:none;cursor:pointer;padding:20px 40px 20px 0;font-weight:600;font-size:18px;position:relative}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"";position:absolute;right:6px;top:50%;width:12px;height:12px;border-right:2px solid var(--lime);border-bottom:2px solid var(--lime);transform:translateY(-70%) rotate(45deg);transition:transform .2s}
+details[open] summary::after{transform:translateY(-30%) rotate(225deg)}
+details p{color:var(--ink2);padding:0 0 22px;max-width:65ch}
+/* final */
+.final{background:var(--lime);color:#0A0A08}
+.final .wrap{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:32px;align-items:center}
+.final p{margin-top:14px;font-size:18px;max-width:52ch;color:#1d2306}
+.final .btn{background:#0A0A08;color:var(--lime);min-height:56px;font-size:17px}
+.final .btn:hover{background:#1d2306}
+footer{padding:32px max(5vw,16px);color:var(--mute);font-size:14px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center}
+footer .wrap>:last-child{margin-left:auto}
+footer a{color:var(--ink2)}
+@media(max-width:900px){
+ .hero-top,.feat,.feat.flip,.cols,.wheel-wrap,.faq,.final .wrap{grid-template-columns:minmax(0,1fr)}
+ .feat.flip .copy{order:0}
+ .stations,.extra{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .extra div:nth-child(3){padding-left:0;border-left:0}
+ .rail{display:none}
+ .stations{margin-top:32px}
+ .station{border-top:2px solid var(--lime);padding-top:16px}
+ .nav nav{display:none}
+ .nav .btn{margin-left:auto}
+}
+@media(max-width:600px){
+ .hero-top{display:flex;flex-direction:column;align-items:stretch}
+ .readout{order:3}
+ .hero-shot{margin-top:28px}
+ .stations,.extra{grid-template-columns:minmax(0,1fr)}
+ .extra div,.extra div+div{padding:20px 0 0;border-left:0}
+ .ctas .btn{flex:1 1 100%;justify-content:center}
+ .final .btn{width:100%;justify-content:center}
+ .nav .btn{padding:0 12px;font-size:14px}
+ .nav .btn .long{display:none}
+ footer .wrap>:last-child{margin-left:0}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+</style>
+</head>
+<body>
+
+<header class="nav">
+ <div class="wrap">
+  <a href="#top" aria-label="WaveLoad, inicio"><img class="logo" src="img/waveload-logo.svg" alt="WaveLoad" width="151" height="22"></a>
+  <nav aria-label="Secciones">
+   <a href="#como">Cómo funciona</a>
+   <a href="#tracklists">Tracklists</a>
+   <a href="#grafo">Armar el set</a>
+   <a href="#consola">Consola</a>
+   <a href="#preguntas">Preguntas</a>
+  </nav>
+  <a class="btn primary js-download" href="#descargar"><span>Descargar<span class="long"> para Windows</span></span></a>
+ </div>
+</header>
+
+<main id="top">
+
+<section class="band hero">
+ <div class="wrap">
+  <div class="hero-top">
+   <div>
+    <h1>Del link al set <span>armado.</span></h1>
+    <p class="lead">WaveLoad es una app para Windows que baja tus temas, les mide el BPM, la tonalidad y la energía, te propone en qué orden tocarlos y te deja probar cada transición en dos decks. Todo antes de la fecha.</p>
+    <div class="ctas">
+     <a class="btn primary js-download" href="#descargar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12m0 0-5-5m5 5 5-5M5 20h14"/></svg>Descargar para Windows</a>
+     <a class="btn ghost" href="#como">Ver cómo funciona</a>
+    </div>
+    <p class="req">Windows 10 y 11, 64 bits.</p>
+   </div>
+   <div class="readout" aria-label="Lo que muestra la Consola con dos temas cargados">
+    <div class="deck">
+     <span class="badge" style="border:2px solid var(--lime);color:var(--lime)">A</span>
+     <span class="t">Body</span>
+     <span class="bpm mono" style="color:var(--lime)">128.00<small>BPM</small></span>
+     <span class="a">Lance Savali <span class="key" style="background:#22305a;color:#9db8ff;height:22px;min-width:36px;font-size:12px;margin-left:6px">8A</span></span>
+    </div>
+    <div class="deck">
+     <span class="badge" style="border:2px solid var(--orange);color:var(--orange)">B</span>
+     <span class="t">Brutal (Extended Mix)</span>
+     <span class="bpm mono" style="color:var(--orange)">124.00<small>BPM</small></span>
+     <span class="a">Mark Knight <span class="key" style="background:#22305a;color:#9db8ff;height:22px;min-width:36px;font-size:12px;margin-left:6px">8A</span></span>
+    </div>
+    <p class="advice">Bajás de 128 a 124 BPM (3,1 %). Tono 8A a 8A: <b>perfecta</b>. Rampa de 16 compases, con keylock.</p>
+   </div>
+  </div>
+  <div class="shot hero-shot">
+   <picture><source media="(max-width:600px)" srcset="img/consola-decks.webp" width="1800" height="750"><img src="img/consola.webp" width="2000" height="1194" alt="La Consola de WaveLoad con dos temas cargados: arriba las ondas de los dos decks alineadas, abajo los controles de cada deck con sus hot cues de colores, y en el medio el crossfader y el consejo de cómo pasar de uno a otro."></picture>
+  </div>
+ </div>
+</section>
+
+<section class="band flow" id="como">
+ <div class="wrap">
+  <h2>Cuatro paradas entre el link y la cabina.</h2>
+  <div class="rail" aria-hidden="true"><svg id="rail"></svg></div>
+  <div class="stations">
+   <div class="station">
+    <span class="tag">Link</span>
+    <h3>Pegás lo que quieras tocar</h3>
+    <p>Un tema, un álbum o una playlist entera de YouTube, SoundCloud o Spotify. También importás lo que ya tenés en la compu.</p>
+   </div>
+   <div class="station">
+    <span class="tag">Análisis</span>
+    <h3>Mide cada tema</h3>
+    <p>BPM con grilla de golpes, tonalidad en la rueda Camelot, energía de 1 a 10 y la calidad real del audio.</p>
+    <p class="read mono">128.00 BPM · 8A · energía 9</p>
+   </div>
+   <div class="station">
+    <span class="tag">Set</span>
+    <h3>Te propone el orden</h3>
+    <p>En el grafo ves qué temas mezclan bien entre sí, elegís el tipo de noche y arma el set con su curva de energía.</p>
+   </div>
+   <div class="station">
+    <span class="tag">Consola</span>
+    <h3>Ensayás cada pasada</h3>
+    <p>Dos decks con sync, keylock, rampas de BPM y cues marcados según la estructura del tema.</p>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="band alt" id="tracklists">
+ <div class="wrap">
+  <div class="cols">
+   <h2>¿Escuchaste un set y querés los temas?</h2>
+   <div class="copy">
+   <p>Pegá el link del set. WaveLoad busca el tracklist en 1001Tracklists, en los capítulos del video, en la descripción o en los comentarios, donde casi siempre alguien lo escribe.</p>
+   <p>Si no aparece en ningún lado, escucha el audio y reconoce los temas publicados. Te marca cuáles ya tenés y baja el resto con un clic.</p>
+   <div class="legend">
+    <span style="--c:var(--lime)">En tu librería</span>
+    <span style="--c:var(--ink2)">Para descargar</span>
+    <span style="--c:var(--mute)">Sin identificar</span>
+   </div>
+   </div>
+  </div>
+  <div class="shot wide-shot"><img src="img/tracklist.webp" width="1500" height="685" loading="lazy" alt="Pantalla de Tracklists con un set de ocho temas: cinco dicen En tu librería, dos ofrecen Descargar y uno figura como Sin identificar."></div>
+ </div>
+</section>
+
+<section class="band" id="calidad">
+ <div class="wrap feat flip">
+  <div class="copy">
+   <h2>Calidad medida, no la que dice el archivo.</h2>
+   <p>Que un MP3 diga 320 kbps no quiere decir que suene a 320. WaveLoad mide hasta dónde llegan los agudos de cada tema y te lo marca como alta, media o baja.</p>
+   <ul>
+    <li><b>Mejorar calidad</b> vuelve a bajar los temas flojos y se queda con la versión nueva sólo si suena mejor.</li>
+    <li><b>Limpiar nombres</b> saca el "(Official Video)", el "Lyrics" y lo que sobre, antes de que llegue al pendrive.</li>
+    <li><b>Colecciones</b> que se arman solas con reglas de BPM, tono, energía o género, y <b>crates</b> para lo que elegís a mano.</li>
+   </ul>
+  </div>
+  <div class="shot"><img src="img/libreria-detalle.webp" width="1600" height="746" loading="lazy" alt="La librería de WaveLoad: cada tema con su BPM, su tono Camelot en un color, barras de energía y la calidad medida, alta o baja."></div>
+ </div>
+</section>
+
+<section class="band alt" id="grafo">
+ <div class="wrap">
+  <div class="cols">
+   <h2>Un mapa de qué temas se llevan bien.</h2>
+   <div>
+    <p>Sumás temas al mapa y WaveLoad los ubica según qué tan bien mezclan: tono, BPM y energía. Las líneas más fuertes son las pasadas más seguras.</p>
+    <p>Elegís el tipo de noche, por ejemplo club en hora pico, tocás "Armar set" y te propone el orden con una nota para las transiciones y otra para la curva de energía. Lo mandás a la Consola con un clic o lo exportás.</p>
+   </div>
+  </div>
+  <div class="shot wide-shot"><img src="img/grafo.webp" width="2000" height="1194" loading="lazy" alt="El grafo de WaveLoad con doce temas conectados por líneas verdes según qué tan bien mezclan, numerados en el orden del set sugerido."></div>
+ </div>
+</section>
+
+<section class="band" id="consola">
+ <div class="wrap feat">
+  <div class="copy">
+   <h2>Probá la pasada antes de pararte en la cabina.</h2>
+   <ul>
+    <li><b>Dos decks</b> con keylock, para cambiar el tempo sin que el tema suba o baje de tono.</li>
+    <li><b>Sincronizar</b> lleva un deck al tempo del otro y alinea los golpes. O empatás a mano arrastrando la onda.</li>
+    <li><b>Mezcla automática</b> de A a B con rampa de BPM o corte, en 4, 8, 16 o 32 compases.</li>
+    <li><b>Cues automáticos</b>: entrada, drop, quiebre, segundo drop y salida, según la estructura del tema. Más 8 hot cues y memorias para marcar los tuyos.</li>
+    <li><b>Un consejo por pasada</b>: cuánto subís o bajás de BPM y si los tonos chocan.</li>
+   </ul>
+  </div>
+  <div class="shot"><img src="img/consola-decks.webp" width="1800" height="750" loading="lazy" alt="Detalle de los dos decks de la Consola con los cues de entrada, drop, quiebre y salida marcados sobre la onda."></div>
+ </div>
+</section>
+
+<section class="band alt" id="tonos">
+ <div class="wrap wheel-wrap">
+  <div class="wheel">
+   <svg id="wheel" viewBox="0 0 480 480" role="group" aria-label="Rueda Camelot: tocá un tono para ver con cuáles mezcla"></svg>
+  </div>
+  <div class="copy">
+   <h2>Tonalidad sin estudiar teoría.</h2>
+   <p>Cada tema queda con su tono en la rueda Camelot. Mezclan sin chocar los que comparten número, los vecinos de al lado y el mismo número en la otra letra. Tocá un tono de la rueda.</p>
+   <p class="verdict" id="verdict" aria-live="polite"></p>
+   <div class="matches" id="matches"></div>
+  </div>
+ </div>
+</section>
+
+<section class="band">
+ <div class="wrap">
+  <h2>Y lo que necesitás alrededor.</h2>
+  <div class="extra">
+   <div><h3>Descubrir</h3><p>Elegís un tema tuyo y te trae parecidos de YouTube y SoundCloud, con BPM y tono para escuchar antes de bajar.</p></div>
+   <div><h3>Convertir</h3><p>Pasá cualquier tema a AIFF, FLAC, WAV o MP3 para el equipo que te toque.</p></div>
+   <div><h3>Preparar</h3><p>Afiná el BPM y marcá los cues de una crate entera de una vez, antes de cargarla.</p></div>
+   <div><h3>Tu carpeta</h3><p>Los archivos quedan en una carpeta tuya, con nombres limpios. Nada se borra sin pasar por la papelera.</p></div>
+  </div>
+ </div>
+</section>
+
+<section class="band alt" id="preguntas">
+ <div class="wrap faq">
+  <h2>Preguntas antes de bajarla.</h2>
+  <div>
+   <details open><summary>¿Reemplaza a Rekordbox, Serato o Traktor?</summary><p>No. WaveLoad es para preparar: conseguir los temas, ordenarlos y ensayar las pasadas. Después tocás con el programa o el equipo que uses, con los archivos ya limpios y convertidos al formato que te pidan.</p></details>
+   <details><summary>¿Qué necesito para usarla?</summary><p>Una compu con Windows 10 u 11 de 64 bits e internet para descargar. El análisis de BPM, tono y energía corre en tu compu: no se sube nada.</p></details>
+   <details><summary>¿De dónde baja la música?</summary><p>De YouTube y SoundCloud. Los links de Spotify los busca en YouTube, porque Spotify no deja descargar. Bajá sólo música que tengas derecho a usar.</p></details>
+   <details><summary>¿Qué tan preciso es el BPM?</summary><p>Lo mide en tres partes del tema, así un quiebre largo no lo engaña, y arma una grilla de golpes. Si la grilla no queda segura, usa la estimación general en vez de forzarla. "Preparar para mezclar" lo vuelve a medir con más precisión.</p></details>
+   <details><summary>¿Por qué Windows me avisa cuando la instalo?</summary><p>Porque el instalador todavía no tiene firma digital. Tocá "Más información" y después "Ejecutar de todas formas".</p></details>
+  </div>
+ </div>
+</section>
+
+<section class="band final" id="descargar">
+ <div class="wrap">
+  <div>
+   <h2>Tu próximo set empieza con un link.</h2>
+   <p>Bajá WaveLoad, pegá una playlist y fijate qué orden te propone.</p>
+  </div>
+  <a class="btn js-download" href="#descargar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12m0 0-5-5m5 5 5-5M5 20h14"/></svg>Descargar para Windows</a>
+ </div>
+</section>
+
+</main>
+
+<footer>
+ <div class="wrap">
+  <img src="img/waveload-logo.svg" alt="WaveLoad" width="110" height="16" style="height:16px;width:auto">
+  <a href="https://github.com/Brun02005/WaveLoad">Código en GitHub</a>
+  <span>WaveLoad no está afiliado a YouTube, SoundCloud, Spotify ni 1001Tracklists.</span>
+ </div>
+</footer>
+
+<script>
+{
+// Adónde lleva "Descargar". Cuando haya un instalador publicado, va su link acá.
+const DOWNLOAD_URL = "";
+if (DOWNLOAD_URL) for (const a of document.querySelectorAll(".js-download")) a.href = DOWNLOAD_URL;
+
+// Riel de onda de "Cómo funciona": barras como las de la Consola, cuatro paradas.
+const rail = document.getElementById("rail");
+const drawRail = () => {
+  const W = rail.clientWidth, H = rail.clientHeight;
+  if (!W) return;
+  let seed = 7, out = "";
+  const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const step = 5, mid = H / 2;
+  for (let x = 2; x < W; x += step) {
+    const t = x / W;
+    const section = Math.floor(t * 4);
+    const loud = [0.35, 0.55, 0.75, 0.95][section];
+    const h = Math.max(3, (0.25 + rnd() * 0.75) * loud * (H * 0.42));
+    const lit = t < 0.875;
+    out += `<rect x="${x}" y="${mid - h}" width="2.6" height="${h * 2}" rx="1.3" fill="${lit ? "#C3F822" : "#3d3b34"}" opacity="${lit ? 0.35 + section * 0.18 : 1}"/>`;
+  }
+  for (let i = 0; i < 4; i++) {
+    const x = W * (i * 2 + 1) / 8;
+    out += `<line x1="${x}" x2="${x}" y1="6" y2="${H - 6}" stroke="#F4EDE1" stroke-width="2"/><circle cx="${x}" cy="6" r="5" fill="#F4EDE1"/>`;
+  }
+  rail.innerHTML = out;
+};
+const railObserver = new ResizeObserver(drawRail);
+railObserver.observe(rail);
+
+// Rueda Camelot: mismos colores que los chips de tono de la app.
+const wheel = document.getElementById("wheel");
+const verdict = document.getElementById("verdict");
+const matches = document.getElementById("matches");
+const NOTES = {
+  "1A":"La bemol menor","2A":"Mi bemol menor","3A":"Si bemol menor","4A":"Fa menor","5A":"Do menor","6A":"Sol menor",
+  "7A":"Re menor","8A":"La menor","9A":"Mi menor","10A":"Si menor","11A":"Fa sostenido menor","12A":"Re bemol menor",
+  "1B":"Si mayor","2B":"Fa sostenido mayor","3B":"Re bemol mayor","4B":"La bemol mayor","5B":"Mi bemol mayor","6B":"Si bemol mayor",
+  "7B":"Fa mayor","8B":"Do mayor","9B":"Sol mayor","10B":"Re mayor","11B":"La mayor","12B":"Mi mayor"
+};
+const hue = n => (n - 1) * 30;
+const chip = code => {
+  const n = parseInt(code, 10);
+  return `<span class="key" style="background:hsl(${hue(n)} 45% 22%);color:hsl(${hue(n)} 85% 74%)">${code}</span>`;
+};
+const around = (n, d) => ((n - 1 + d + 12) % 12) + 1;
+const compatible = code => {
+  const n = parseInt(code, 10), l = code.slice(-1), o = l === "A" ? "B" : "A";
+  return [[around(n, -1) + l, "Un paso para atrás: baja un poco la energía."],
+          [around(n, 1) + l, "Un paso para adelante: la sube sin chocar."],
+          [n + o, (l === "A" ? "Su relativa mayor" : "Su relativa menor") + ": mismo color, otro clima."]];
+};
+const arc = (r1, r2, a1, a2) => {
+  const p = (r, a) => [240 + r * Math.sin(a), 240 - r * Math.cos(a)];
+  const [x1, y1] = p(r2, a1), [x2, y2] = p(r2, a2), [x3, y3] = p(r1, a2), [x4, y4] = p(r1, a1);
+  return `M${x1} ${y1}A${r2} ${r2} 0 0 1 ${x2} ${y2}L${x3} ${y3}A${r1} ${r1} 0 0 0 ${x4} ${y4}Z`;
+};
+let selected = "8A";
+const drawWheel = () => {
+  const ok = new Set([selected, ...compatible(selected).map(c => c[0])]);
+  let out = "";
+  for (let n = 1; n <= 12; n++) {
+    const a1 = (n - 1.5) * Math.PI / 6 + 0.012, a2 = (n - 0.5) * Math.PI / 6 - 0.012, am = (n - 1) * Math.PI / 6;
+    for (const [l, r1, r2, rt] of [["B", 168, 232, 200], ["A", 100, 164, 132]]) {
+      const code = n + l, on = ok.has(code), me = code === selected;
+      const fill = me ? "#C3F822" : on ? `hsl(${hue(n)} 55% 38%)` : `hsl(${hue(n)} 30% 16%)`;
+      const ink = me ? "#0A0A08" : on ? "#F4EDE1" : `hsl(${hue(n)} 40% 52%)`;
+      out += `<path d="${arc(r1, r2, a1, a2)}" fill="${fill}" data-k="${code}" tabindex="0" role="button" aria-pressed="${me}" aria-label="${code}, ${NOTES[code]}"/>`;
+      out += `<text x="${240 + rt * Math.sin(am)}" y="${240 - rt * Math.cos(am) + 5}" text-anchor="middle" fill="${ink}">${code}</text>`;
+    }
+  }
+  out += `<circle cx="240" cy="240" r="92" fill="#0A0A08"/><text class="center" x="240" y="250" text-anchor="middle" fill="#F4EDE1">${selected}</text>`;
+  out += `<text x="240" y="276" text-anchor="middle" fill="#918C81" style="font:500 12px Inter,sans-serif">${NOTES[selected]}</text>`;
+  wheel.innerHTML = out;
+  const list = compatible(selected);
+  verdict.innerHTML = `${chip(selected)} mezcla con ${chip(list[0][0])} ${chip(list[1][0])} y ${chip(list[2][0])}`;
+  matches.innerHTML = list.map(([c, why]) => `<div>${chip(c)}<span>${why}</span></div>`).join("");
+};
+const pick = (target, keyboard) => {
+  const k = target && target.dataset && target.dataset.k;
+  if (!k) return;
+  selected = k;
+  drawWheel();
+  // Con teclado el foco vuelve al mismo tono: la rueda se redibuja entera.
+  if (keyboard) wheel.querySelector(`[data-k="${k}"]`)?.focus();
+};
+wheel.addEventListener("click", e => pick(e.target, false));
+wheel.addEventListener("keydown", e => {
+  if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(e.target, true); }
+});
+drawWheel();
+}
+</script>
+</body>
+</html>
