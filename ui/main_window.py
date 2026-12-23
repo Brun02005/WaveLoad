@@ -116,6 +116,10 @@ class MainWindow(QMainWindow):
             RecommendationService(), self.library_ws.get_all_track_dicts,
             self.audio_player_service,
         )
+        from ui.workspaces.tracklist_workspace import TracklistWorkspace  # noqa: PLC0415
+        self.tracklist_ws = TracklistWorkspace(
+            self.library_ws.get_all_track_dicts, self.audio_player_service,
+        )
         from infrastructure.audio_output import AudioOutput  # noqa: PLC0415
         from services.mix_engine import MixEngine  # noqa: PLC0415
         from ui.workspaces.console_workspace import ConsoleWorkspace  # noqa: PLC0415
@@ -129,6 +133,7 @@ class MainWindow(QMainWindow):
         # 4. Register Workspaces with the Shell
         self.shell.register_workspace("downloads", self.downloads_ws)
         self.shell.register_workspace("discover", self.discover_ws)
+        self.shell.register_workspace("tracklist", self.tracklist_ws)
         self.shell.register_workspace("library", self.library_ws)
         self.shell.register_workspace("graph", self.graph_ws)
         self.shell.register_workspace("console", self.console_ws)
@@ -240,6 +245,9 @@ class MainWindow(QMainWindow):
         self.discover_ws.download_requested.connect(self.downloads_ws.enqueue)
         self.downloads_ws.batch_settled.connect(self.discover_ws.on_downloads_settled)
         library_signals.track_added.connect(self.discover_ws.on_track_added)
+        self.tracklist_ws.download_requested.connect(self.downloads_ws.enqueue)
+        self.downloads_ws.batch_settled.connect(self.tracklist_ws.on_downloads_settled)
+        library_signals.track_added.connect(self.tracklist_ws.on_track_added)
 
         # La hoja de estilos ya se aplicó a nivel aplicación en apply_theme(),
         # antes de crear los widgets. Aplicarla acá, con el árbol entero ya
@@ -417,6 +425,10 @@ class MainWindow(QMainWindow):
             self.shell.switch_workspace(self.discover_ws)
             self.shell.set_context_panel_visible(False)
             self.discover_ws.activate()
+        elif key == "tracklist":
+            self.shell.switch_workspace(self.tracklist_ws)
+            self.shell.set_context_panel_visible(False)
+            self.tracklist_ws.activate()
         elif key == "library":
             self.shell.switch_workspace(self.library_ws)
             # Restore to user's preference

@@ -1044,3 +1044,35 @@ una copia de la librería: arranca, migra la base, midió con el análisis empaq
 que se dejaron sin medir, y cierra solo.
 **Dato:** no es una PC limpia: esta máquina tiene Python y librerías del sistema que una nueva
 puede no tener. Falta probarlo en otra computadora, y no se probó la Consola sonando desde el .exe.
+
+### 2026-12-10 — unidad 30: analizador de tracklists
+
+**Hecho:** pantalla "Tracklists" (`ui/workspaces/tracklist_workspace.py`), entre Descubrir y
+Librería. Se pega el enlace de un set y muestra los temas, con número, minuto y sello. Marca lo que
+ya está en la librería; lo demás se escucha o se baja ahí mismo (busca el tema en YouTube y lo manda
+a la cola de Descargas). "Descargar los que faltan" lo hace en tanda. "Copiar" deja la lista en texto.
+- `services/tracklist_service.py`: la lista sale, en orden, de 1001Tracklists (si el enlace es de
+  ahí), los capítulos de YouTube, la descripción (YouTube, SoundCloud, Mixcloud), los comentarios
+  destacados de YouTube y, por último, una búsqueda en 1001Tracklists con el título del set: si uno
+  coincide bien se carga solo; si no, se ofrecen los parecidos para abrir.
+- "Pegar tracklist": cualquier lista en texto, una línea por tema. Es la salida cuando
+  1001Tracklists pide verificación.
+- `services/set_recognition_service.py`: "Identificar escuchando". Toma 12 s por minuto del audio y
+  los identifica con Shazam (`shazamio`), tres a la vez; los temas aparecen a medida que salen y se
+  puede detener.
+
+**Decidido:**
+- 1001Tracklists muestra a veces un control de Cloudflare (Turnstile) a los programas: no se intenta
+  saltear. Se avisa y se ofrece abrirlo en el navegador y pegar la lista.
+- Mixcloud: su API pública devuelve el tracklist vacío y la web está detrás de Cloudflare. Sólo se
+  usa la descripción.
+- Shazam por `shazamio` no es una API oficial: puede limitar o dejar de andar. Es opcional; sin el
+  paquete, el botón queda apagado y explica por qué. Si se quiere algo oficial, ACRCloud o AudD
+  tienen API paga con clave.
+
+**Verificado:** 74 tests nuevos (servicio, reconocimiento y pantalla), 1218 en verde en Linux. La
+estructura de 1001Tracklists y su buscador se revisaron en vivo con el navegador; el código se
+probó sin red, con páginas recortadas de las reales.
+**Falta:** probarlo en vivo en esta PC (YouTube, SoundCloud, Mixcloud, 1001Tracklists y Shazam), y
+sumar la pantalla a `tools/visual_check.py`.
+**Siguiente:** lo que salga de esa prueba.

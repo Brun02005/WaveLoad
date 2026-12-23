@@ -22,6 +22,7 @@ LOGO_HEIGHT = 26
 NAV_ITEMS = (
     ("downloads", "Descargas", Icons.DOWNLOAD),
     ("discover", "Descubrir", Icons.DISCOVER),
+    ("tracklist", "Tracklists", Icons.TRACKLIST),
     ("library", "Librería", Icons.LIBRARY),
     ("collections", "Colecciones", Icons.COLLECTIONS),
     ("graph", "Grafo y sets", Icons.GRAPH),

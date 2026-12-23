@@ -58,3 +58,11 @@ brotli==1.2.1
 websockets==17.4
 yt-dlp==2026.10.26
 yt-dlp-ejs==0.8.0
+# Analizador de tracklists (identificar escuchando)
+aiohttp-retry==2.9.1
+annotated-types==0.8.0
+pydantic==2.14.4
+pydantic_core==2.50.5
+shazamio==0.9.0
+shazamio_core==2.0.0
+typing-inspection==0.4.5
