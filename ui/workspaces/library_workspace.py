@@ -5,9 +5,10 @@ Library Workspace for WaveLoad 5.
 The primary desktop workspace for professional DJs to prepare their music.
 """
 
+import time
 from typing import List, Dict, Any
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QLabel, QStackedWidget
+    QApplication, QWidget, QVBoxLayout, QLabel, QStackedWidget
 )
 from PySide6.QtCore import Qt, Signal
 
@@ -17,6 +18,10 @@ from ui.components.tables import WLTrackTable
 from ui.components.empty_state import WLEmptyState
 from ui.mappers.track_mapper import improvable
 from services.metadata_cleanup_service import plan as cleanup_plan
+
+
+# Cada cuánto, como mucho, se vuelve a mirar el disco al volver a la app.
+FILE_CHECK_INTERVAL_SECONDS = 3.0
 
 
 class LibraryWorkspace(BaseWorkspace):
@@ -53,6 +58,7 @@ class LibraryWorkspace(BaseWorkspace):
         self._current_query = ""
         self._track_count = 0
         self._improving = False
+        self._last_file_check = 0.0
 
         self._build_ui()
         self._connect_signals()
@@ -173,6 +179,29 @@ class LibraryWorkspace(BaseWorkspace):
         if hasattr(self, 'action_btn') and self.action_btn:
             self.action_btn.clicked.connect(self.import_requested.emit)
 
+        # Al volver a la app se mira de nuevo el disco: los archivos pudieron
+        # volver (o irse) mientras se estaba en otra ventana.
+        app = QApplication.instance()
+        if app is not None:
+            app.applicationStateChanged.connect(self._on_app_state_changed)
+
+    def _on_app_state_changed(self, state) -> None:
+        if state != Qt.ApplicationActive:
+            return
+        # Volver de un diálogo también activa la app: con una vez cada tanto alcanza.
+        now = time.monotonic()
+        if now - self._last_file_check < FILE_CHECK_INTERVAL_SECONDS:
+            return
+        self._last_file_check = now
+        self.recheck_files()
+
+    def recheck_files(self) -> int:
+        """Corrige las filas cuyo archivo apareció o desapareció desde que se armaron."""
+        changed = self.table.model().sourceModel().recheck_files()
+        if changed:
+            self._update_count()
+        return changed
+
     def set_analysis_progress(self, done: int, total: int):
         """Reflects background analysis progress on the analyze button."""
         if total and done < total:
@@ -192,8 +221,20 @@ class LibraryWorkspace(BaseWorkspace):
         self.btn_improve_cancel.setVisible(self._improving)
         self.btn_improve_cancel.setEnabled(True)
         if self._improving:
+            self._improve_counts = (done, total)
             self.lbl_improve.setText(f"Volviendo a descargar {done} de {total}…")
         self._update_count()
+
+    def set_improve_waiting(self, seconds: int):
+        """YouTube frenó la tanda: se dice cuánto falta, para que no parezca colgada."""
+        if not self._improving:
+            return
+        if seconds:
+            minutes, rest = divmod(seconds, 60)
+            self.lbl_improve.setText(f"YouTube pidió una pausa. Sigo en {minutes}:{rest:02d}…")
+        else:
+            done, total = getattr(self, "_improve_counts", (0, 0))
+            self.lbl_improve.setText(f"Volviendo a descargar {done} de {total}…")
 
     def set_prep_progress(self, done: int, total: int, verb: str = "Preparando para mezclar"):
         """Progreso de un trabajo de fondo: preparar o convertir. Uno a la vez en pantalla."""

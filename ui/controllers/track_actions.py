@@ -69,6 +69,8 @@ class TrackActions(QObject):
     track_prepared = Signal(str)
     # Volver a descargar: hechas, total (0, 0 al terminar)
     redownload_progress = Signal(int, int)
+    # YouTube pidió una pausa en la tanda de volver a descargar: segundos que faltan
+    redownload_waiting = Signal(int)
     # id de una pista cuyo archivo se reemplazó, y su ruta nueva
     track_redownloaded = Signal(str, str)
     # id de una pista cuyo archivo se ubicó en otra ruta
@@ -259,6 +261,7 @@ class TrackActions(QObject):
         )
         worker.signals.progress.connect(self._on_redownload_progress)
         worker.signals.finished.connect(self._on_redownload_finished)
+        worker.signals.waiting.connect(self.redownload_waiting.emit)
         self._redownload_worker = worker
         self.redownload_progress.emit(0, n)
         QThreadPool.globalInstance().start(worker)

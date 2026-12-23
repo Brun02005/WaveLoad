@@ -1,6 +1,18 @@
 # WaveLoad v3
 
-Software de escritorio para DJs: gestor de librería musical con arquitectura por capas (hexagonal / clean architecture). Organiza, cachea y prepara tracks para sets, con foco en un motor de tags/consultas como base a largo plazo.
+WaveLoad te ayuda a preparar sets de DJ. Podés organizar tu música, analizar BPM, tono y energía, identificar temas de un set y ensayar transiciones en dos decks.
+
+**[Descargar WaveLoad para Windows 10 y 11 de 64 bits](https://github.com/Brun02005/WaveLoad/releases/latest/download/WaveLoad-Setup-x64.msi)** · [Ver capturas](https://brun02005.github.io/WaveLoad/) · [Versiones y SHA-256](https://github.com/Brun02005/WaveLoad/releases/latest)
+
+1. Abrí `WaveLoad-Setup-x64.msi` y seguí el asistente en español. Incluye Python, FFmpeg y Node.js.
+2. Iniciá WaveLoad desde el escritorio o el menú Inicio. Podés importar música local sin conexión.
+3. Para actualizar, cerrá WaveLoad y ejecutá el nuevo MSI. Para desinstalarlo, usá Aplicaciones en la configuración de Windows.
+
+Windows puede mostrar un aviso de editor desconocido porque el MSI no tiene firma digital. Descargalo desde este repositorio. Podés comparar el resultado de `Get-FileHash .\WaveLoad-Setup-x64.msi` en PowerShell con el SHA-256 publicado en la misma versión.
+
+La instalación guarda la biblioteca en `%LOCALAPPDATA%\WaveLoad`. Desinstalar conserva la biblioteca y tu música. Los archivos descargados van por defecto a la carpeta WaveLoad del escritorio. Podés elegir otra carpeta en la app.
+
+El análisis de BPM, tono y energía es local. Las búsquedas y descargas usan servicios externos y pueden usar cookies del navegador para el sitio solicitado. “Identificar escuchando” consulta a Shazam mediante una integración no oficial. Usá contenido que tengas derecho a descargar.
 
 ## Stack
 
@@ -29,7 +41,7 @@ tests/           Suite de pruebas
 
 Documentación de diseño: ver `ARQUITECTURA.md` y `ESTADO.md`.
 
-## Puesta en marcha
+## Desarrollo
 
 ```bash
 python -m venv .venv
@@ -42,6 +54,23 @@ pip install -r requirements.lock       # versiones exactas con las que pasa la s
 pip install pytest                     # sólo para correr los tests
 
 python main.py
+```
+
+### Generar el instalador
+
+Usá Python 3.13 x64 con el entorno anterior, FFmpeg y FFprobe de la distribución de Gyan (con `LICENSE` y `README.txt` junto a `bin`) y Node.js en PATH. Extraé [WiX 3.14.1, wix314-binaries.zip](https://github.com/wixtoolset/wix3/releases/tag/wix3141rtm) en `build\wix`. Desde PowerShell en la raíz del proyecto, ejecutá
+
+```powershell
+.venv\Scripts\python.exe -m pip install pyinstaller==6.22.3
+.\installer\build.ps1 -Version 3.0.0
+```
+
+El proceso descarga avisos de licencia y genera el MSI y su archivo SHA-256 en `dist\`. Para publicar una actualización, aumentá la versión y mantené el nombre del archivo para conservar los enlaces de descarga.
+
+Para probar el inicio y la medición de calidad con audio sintético y una base temporal, ejecutá lo siguiente después de instalar el MSI.
+
+```powershell
+.venv\Scripts\python.exe installer\smoke.py "$env:LOCALAPPDATA\Programs\WaveLoad\WaveLoad.exe"
 ```
 
 `requirements.txt` declara las dependencias directas con su versión mínima;

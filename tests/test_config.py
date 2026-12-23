@@ -61,6 +61,17 @@ def test_resolve_base_dir_prefers_the_exe_folder_when_writable(tmp_path, monkeyp
     assert not fallback.exists()
 
 
+def test_installed_app_keeps_user_data_outside_install_dir(tmp_path, monkeypatch):
+    folder = tmp_path / "Programs" / "WaveLoad"
+    (folder / "_internal").mkdir(parents=True)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(folder / "WaveLoad.exe"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    assert cfg._preferred_base_dir() == tmp_path / "WaveLoad"
+    (folder / "waveload_library.db").touch()
+    assert cfg._preferred_base_dir() == folder
+
+
 def test_fallback_dirs_are_absolute_and_user_scoped():
     candidates = cfg._fallback_base_dirs()
     assert candidates, "there must be at least one fallback location"

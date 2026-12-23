@@ -260,6 +260,21 @@ class LibraryTableModel(QAbstractTableModel):
     def missing_count(self) -> int:
         return sum(1 for t in self._tracks if t.get("missing"))
 
+    def recheck_files(self) -> int:
+        """Vuelve a mirar en el disco si cada archivo está; corrige las filas que
+        cambiaron y dice cuántas fueron."""
+        from ui.mappers.track_mapper import refresh_file_state  # noqa: PLC0415
+        changed = 0
+        for row, track in enumerate(self._tracks):
+            fixed = refresh_file_state(track)
+            if fixed is None:
+                continue
+            self._tracks[row] = fixed
+            self.dataChanged.emit(self.index(row, 0), self.index(row, len(HEADERS) - 1),
+                                  [Qt.DisplayRole, Qt.UserRole])
+            changed += 1
+        return changed
+
     def remove_track(self, track_id: str):
         """Incrementally removes a track by ID."""
         for row, track in enumerate(self._tracks):

@@ -38,6 +38,7 @@ class Icons:
     SEARCH = "search"
     DISCOVER = "compass"
     CONSOLE = "decks"
+    TRACKLIST = "tracklist"
     IMPORT = "folder-in"
 
     # Acciones
@@ -122,6 +123,7 @@ _PATHS: dict[str, str] = {
         '<circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/>'
     ),
     "search": '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.4-4.4"/>',
+    "tracklist": '<path d="M10 6h10M10 12h10M10 18h6"/><circle cx="5" cy="6" r="1.2"/><circle cx="5" cy="12" r="1.2"/><circle cx="5" cy="18" r="1.2"/>',
     "compass": '<circle cx="12" cy="12" r="8.5"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
     "decks": (
         '<circle cx="7" cy="9" r="4"/><circle cx="17" cy="9" r="4"/>'

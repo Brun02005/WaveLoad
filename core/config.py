@@ -92,15 +92,13 @@ def ensure_writable_dir(directory: Path) -> bool:
 
 
 def _preferred_base_dir() -> Path:
-    """Directory next to the executable (frozen) or the project root (dev).
-
-    When frozen by PyInstaller, ``__file__`` points inside the ephemeral
-    _MEIPASS extraction dir that is wiped on exit — so persistent data must
-    instead live next to the executable (portable-app style). In dev, it's the
-    project root.
-    """
+    """Keep installed data outside the MSI tree, preserving portable libraries."""
     if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent
+        folder = Path(sys.executable).resolve().parent
+        local = os.environ.get("LOCALAPPDATA")
+        if local and (folder / "_internal").is_dir() and not (folder / "waveload_library.db").exists():
+            return Path(local) / APP_FOLDER_NAME
+        return folder
     return Path(__file__).resolve().parent.parent
 
 
@@ -241,4 +239,14 @@ MAX_LINKS_PER_BATCH = 500
 
 DEFAULT_WINDOW_WIDTH = 980
 DEFAULT_WINDOW_HEIGHT = 680
-MAX_CONCURRENT_DOWNLOADS = 5
+# Con 5 a la vez, una playlist de 150 temas hacía unos 75 pedidos por minuto y YouTube
+# cortaba a los 30 segundos con "Sign in to confirm you're not a bot".
+MAX_CONCURRENT_DOWNLOADS = 3
+# Segundos mínimos entre una descarga que arranca y la siguiente.
+DOWNLOAD_SPACING_SECONDS = 1.5
+# Desde este tamaño, la tanda va en modo cuidadoso: de a una y con una espera al azar
+# entre tema y tema. Tarda más, pero YouTube casi no la frena.
+CAREFUL_BATCH_SIZE = 50
+CAREFUL_SPACING_SECONDS = (5.0, 10.0)
+# Pausas que hace la cola cuando YouTube la frena, una más larga cada vez.
+RATE_LIMIT_PAUSES = (60, 180, 300)

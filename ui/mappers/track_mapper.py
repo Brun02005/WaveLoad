@@ -6,6 +6,7 @@ Responsible for converting pure Domain entities (like Track) into
 ViewModel-compatible formats optimized for Qt rendering.
 """
 
+from pathlib import Path
 from typing import Dict, Any, List
 from domain.tags import NS_GENRE, NS_QUALITY
 from services.tagging_service import quality_level
@@ -19,6 +20,32 @@ def quality_text(cutoff_hz) -> str:
         return "—"
     khz = f"{cutoff_hz / 1000:.1f}".replace(".", ",")
     return f"{tag_label(NS_QUALITY, nivel)} · agudos hasta {khz} kHz"
+
+
+def refresh_file_state(row: Dict[str, Any]) -> Dict[str, Any] | None:
+    """Vuelve a mirar el disco para una fila ya armada.
+
+    Si el archivo apareció (se volvió a descargar, se restauró de la papelera) o
+    desapareció desde que se armó la fila, devuelve la fila corregida; si sigue
+    igual, None. Así la lista no muestra un triángulo de algo que ya está, ni
+    deja tocar algo que ya no está.
+    """
+    path = row.get("path")
+    if not path:
+        return None
+    file_path = Path(path)
+    exists = file_path.exists()
+    if exists == (not row.get("missing")):
+        return None
+    fixed = dict(row, missing=not exists,
+                 status="Disponible" if exists else "Archivo no encontrado")
+    if exists:
+        try:
+            fixed["filesize"] = f"{file_path.stat().st_size / (1024 * 1024):.1f} MB"
+        except OSError:
+            pass
+        fixed["folder"] = file_path.parent.name
+    return fixed
 
 
 def improvable(rows: list) -> list:

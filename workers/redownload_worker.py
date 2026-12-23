@@ -54,6 +54,7 @@ def _convert(source, dest, title: str, artist: str, audio_format: str, bitrate: 
 class RedownloadSignals(QObject):
     progress = Signal(int, int, object)  # hechas, total, RedownloadOutcome
     finished = Signal(list)              # todos los RedownloadOutcome
+    waiting = Signal(int)                # YouTube pidió una pausa: segundos que faltan
 
 
 class RedownloadWorker(QRunnable):
@@ -89,7 +90,8 @@ class RedownloadWorker(QRunnable):
                 self.signals.progress.emit(len(resultados), total, resultado)
 
             self.service.redownload_many(self.tracks, self.audio_format, self.bitrate,
-                                         on_done=on_done, cancelled=self.cancel_event)
+                                         on_done=on_done, cancelled=self.cancel_event,
+                                         on_wait=self.signals.waiting.emit)
         except Exception:
             logger.exception("Falló la tanda de volver a descargar")
         finally:

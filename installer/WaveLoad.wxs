@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="WaveLoad" Language="3082" Version="$(var.Version)"
+           Manufacturer="WaveLoad" UpgradeCode="DC6C4E83-F233-42E3-A805-CB595CA818C0">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser"
+             InstallPrivileges="limited" Platform="x64" />
+    <MajorUpgrade DowngradeErrorMessage="Ya tenés una versión más reciente de WaveLoad." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="medium" />
+    <Property Id="WINDOWSMAJOR">
+      <RegistrySearch Id="WindowsMajor" Root="HKLM" Win64="yes" Type="raw"
+                      Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion" Name="CurrentMajorVersionNumber" />
+    </Property>
+    <Condition Message="WaveLoad requiere Windows 10 u 11 de 64 bits.">
+      Installed OR (VersionNT64 AND WINDOWSMAJOR)
+    </Condition>
+    <Icon Id="WaveLoad.ico" SourceFile="waveload_icon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="WaveLoad.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/Brun02005/WaveLoad" />
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="UserPrograms" Name="Programs">
+          <Directory Id="INSTALLDIR" Name="WaveLoad"
+                     ComponentGuidGenerationSeed="A0C63002-5586-448E-B1E1-C22E315D71B4">
+            <Component Id="Shortcuts" Guid="7C99E971-CAB0-441F-86FA-E67862D89DD7">
+              <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="WaveLoad"
+                        Target="[INSTALLDIR]WaveLoad.exe" WorkingDirectory="INSTALLDIR" Icon="WaveLoad.ico"/>
+              <Shortcut Id="Desktop" Directory="DesktopFolder" Name="WaveLoad"
+                        Target="[INSTALLDIR]WaveLoad.exe" WorkingDirectory="INSTALLDIR" Icon="WaveLoad.ico"/>
+              <RegistryValue Root="HKCU" Key="Software\WaveLoad" Name="InstalledVersion"
+                             Type="string" Value="[ProductVersion]" KeyPath="yes" />
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+      <Directory Id="DesktopFolder" />
+      <Directory Id="ProgramMenuFolder" />
+    </Directory>
+    <Feature Id="Complete" Title="WaveLoad" Level="1">
+      <ComponentGroupRef Id="Payload" />
+      <ComponentRef Id="Shortcuts" />
+    </Feature>
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLDIR" />
+    <UI>
+      <UIRef Id="WixUI_InstallDir" />
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Order="10">NOT Installed</Publish>
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="10">NOT Installed</Publish>
+    </UI>
+  </Product>
+</Wix>

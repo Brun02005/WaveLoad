@@ -29,6 +29,7 @@ def _find_binary(name: str) -> str:
 
 _ffmpeg = _find_binary("ffmpeg")
 _ffprobe = _find_binary("ffprobe")
+_node = _find_binary("node")
 
 datas = [
     ('waveload_icon.ico', '.'),
@@ -36,7 +37,7 @@ datas = [
     # Segoe UI y cambian todas las medidas. La licencia viaja con la fuente.
     ('ui/assets/fonts', 'ui/assets/fonts'),
 ]
-binaries = [(_ffmpeg, '.'), (_ffprobe, '.')]
+binaries = [(_ffmpeg, '.'), (_ffprobe, '.'), (_node, '.')]
 hiddenimports = [
     'mutagen', 'mutagen.id3', 'mutagen.mp3',
     'PIL', 'PIL.Image', 'PIL.JpegImagePlugin',
@@ -52,7 +53,11 @@ hiddenimports = [
 # heavy enough to OOM the analysis. sklearn is NOT needed (librosa only imports
 # it lazily in functions we don't call).
 for _pkg in ('librosa', 'soundfile', 'soxr', 'lazy_loader',
-             'pooch', 'joblib', 'msgpack', 'numba', 'llvmlite'):
+             'pooch', 'joblib', 'msgpack', 'numba', 'llvmlite',
+             # Los scripts que resuelven los controles de YouTube son datos, no código.
+             'yt_dlp_ejs',
+             # Identificar sets escuchando: el reconocedor es un módulo compilado.
+             'shazamio', 'shazamio_core'):
     _d, _b, _h = collect_all(_pkg)
     datas += _d
     binaries += _b
@@ -84,9 +89,8 @@ pyz = PYZ(a.pure)
 exe = EXE(
     pyz,
     a.scripts,
-    a.binaries,
-    a.datas,
     [],
+    exclude_binaries=True,
     name='WaveLoad',
     debug=False,
     bootloader_ignore_signals=False,
@@ -104,3 +108,5 @@ exe = EXE(
     entitlements_file=None,
     icon=['waveload_icon.ico'],
 )
+# El MSI comprime la carpeta completa. Se evita extraer cientos de MB al abrir.
+dist = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name='WaveLoad')

@@ -279,6 +279,8 @@ class DownloadsWorkspace(BaseWorkspace):
         # Summary actions
         self.summary_card.close_requested.connect(self._reset_to_input)
         self.summary_card.open_folder_requested.connect(self._open_output_folder)
+        self.summary_card.retry_requested.connect(self.enqueue)
+        self.controller.paused.connect(self._on_paused)
 
         # Controller bindings (The orchestrator)
         self.controller.log.connect(self._append_log)
@@ -635,6 +637,18 @@ class DownloadsWorkspace(BaseWorkspace):
 
         self.controller.start(self.current_download_urls, out_dir, use_cookies, quality,
                               audio_format=audio_format)
+        self._explain_pace(len(self.current_download_urls))
+
+    def _explain_pace(self, count: int):
+        """En una lista grande se avisa por qué va más lento: si no, parece trabada."""
+        from core.config import CAREFUL_BATCH_SIZE, CAREFUL_SPACING_SECONDS  # noqa: PLC0415
+        if count < CAREFUL_BATCH_SIZE:
+            return
+        minutes = round(count * (sum(CAREFUL_SPACING_SECONDS) / 2 + 6) / 60)
+        texto = (f"Lista grande: va de a una y con pausas, para que YouTube no la frene. "
+                 f"Unos {minutes} minutos.")
+        self.global_stats_label.setText(texto)
+        self._append_log(texto)
 
     def _cancel_download(self):
         self._pending_pairs = []
@@ -749,6 +763,17 @@ class DownloadsWorkspace(BaseWorkspace):
         # "Abrir la carpeta al terminar" fallaba en silencio en cada tanda.
         if self.settings_service.get_auto_open_folder():
             self._open_output_folder()
+
+    def _on_paused(self, seconds: int):
+        """YouTube frenó la cola: se dice cuánto falta, para que no parezca colgada."""
+        if seconds:
+            minutes, rest = divmod(seconds, 60)
+            self.global_stats_label.setText(
+                f"YouTube pidió una pausa por ser muchas seguidas. Sigo en {minutes}:{rest:02d}, "
+                "de a una."
+            )
+        else:
+            self.global_stats_label.setText("Retomando, de a una para que no vuelva a frenar…")
 
     def _on_batch_error(self, message: str):
         self._append_log(f"Error en la tanda: {message}")

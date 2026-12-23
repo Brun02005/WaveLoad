@@ -25,6 +25,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import aiohttp
 import yt_dlp
+from core.ytdlp_runtime import ytdlp_options
 
 from core.utils import clean_title
 from domain.exceptions import SpotifyResolutionError
@@ -117,12 +118,7 @@ async def _fetch_track(track_id: str, session: aiohttp.ClientSession) -> Dict[st
 
 
 def _search_youtube_candidates_sync(query: str, count: int = 8) -> List[dict]:
-    opts = {
-        "quiet": True,
-        "no_warnings": True,
-        "extract_flat": True,
-        "noplaylist": True,
-    }
+    opts = ytdlp_options(quiet=True, no_warnings=True, extract_flat=True, noplaylist=True)
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(f"ytsearch{count}:{query}", download=False)
     if not info:

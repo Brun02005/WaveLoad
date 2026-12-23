@@ -1,5 +1,6 @@
 import logging
 import yt_dlp
+from core.ytdlp_runtime import ytdlp_options
 import urllib.request
 import tempfile
 import asyncio
@@ -145,11 +146,7 @@ class MetadataService:
 
         cookie_file = cookie_service.get_cookie_file()
 
-        opts = {
-            "quiet": True,
-            "no_warnings": True,
-            "extract_flat": True,
-        }
+        opts = ytdlp_options(quiet=True, no_warnings=True, extract_flat=True)
         if cookie_file:
             opts["cookiefile"] = cookie_file
 
