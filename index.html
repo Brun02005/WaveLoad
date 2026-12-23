@@ -174,7 +174,7 @@ footer a{color:var(--ink2)}
    <a href="#consola">Consola</a>
    <a href="#preguntas">Preguntas</a>
   </nav>
-  <a class="btn primary js-download" href="#descargar"><span>Descargar<span class="long"> para Windows</span></span></a>
+  <a class="btn primary" href="https://github.com/Brun02005/WaveLoad/releases/latest/download/WaveLoad-Setup-x64.msi"><span>Descargar<span class="long"> para Windows</span></span></a>
  </div>
 </header>
 
@@ -187,7 +187,7 @@ footer a{color:var(--ink2)}
     <h1>Del link al set <span>armado.</span></h1>
     <p class="lead">WaveLoad es una app para Windows que baja tus temas, les mide el BPM, la tonalidad y la energía, te propone en qué orden tocarlos y te deja probar cada transición en dos decks. Todo antes de la fecha.</p>
     <div class="ctas">
-     <a class="btn primary js-download" href="#descargar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12m0 0-5-5m5 5 5-5M5 20h14"/></svg>Descargar para Windows</a>
+     <a class="btn primary" href="https://github.com/Brun02005/WaveLoad/releases/latest/download/WaveLoad-Setup-x64.msi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12m0 0-5-5m5 5 5-5M5 20h14"/></svg>Descargar para Windows</a>
      <a class="btn ghost" href="#como">Ver cómo funciona</a>
     </div>
     <p class="req">Windows 10 y 11, 64 bits.</p>
@@ -337,10 +337,10 @@ footer a{color:var(--ink2)}
   <h2>Preguntas antes de bajarla.</h2>
   <div>
    <details open><summary>¿Reemplaza a Rekordbox, Serato o Traktor?</summary><p>No. WaveLoad es para preparar: conseguir los temas, ordenarlos y ensayar las pasadas. Después tocás con el programa o el equipo que uses, con los archivos ya limpios y convertidos al formato que te pidan.</p></details>
-   <details><summary>¿Qué necesito para usarla?</summary><p>Una compu con Windows 10 u 11 de 64 bits e internet para descargar. El análisis de BPM, tono y energía corre en tu compu: no se sube nada.</p></details>
-   <details><summary>¿De dónde baja la música?</summary><p>De YouTube y SoundCloud. Los links de Spotify los busca en YouTube, porque Spotify no deja descargar. Bajá sólo música que tengas derecho a usar.</p></details>
+   <details><summary>¿Qué necesito para usarla?</summary><p>Una compu con Windows 10 u 11 de 64 bits e internet para descargar. El instalador incluye todo lo necesario. El análisis de BPM, tono y energía corre en tu compu. La identificación de temas consulta a Shazam.</p></details>
+   <details><summary>¿De dónde baja la música?</summary><p>De YouTube y SoundCloud. Los links de Spotify los busca en YouTube, porque Spotify no deja descargar. Las descargas pueden usar cookies del navegador del sitio solicitado. Bajá sólo música que tengas derecho a usar.</p></details>
    <details><summary>¿Qué tan preciso es el BPM?</summary><p>Lo mide en tres partes del tema, así un quiebre largo no lo engaña, y arma una grilla de golpes. Si la grilla no queda segura, usa la estimación general en vez de forzarla. "Preparar para mezclar" lo vuelve a medir con más precisión.</p></details>
-   <details><summary>¿Por qué Windows me avisa cuando la instalo?</summary><p>Porque el instalador todavía no tiene firma digital. Tocá "Más información" y después "Ejecutar de todas formas".</p></details>
+   <details><summary>¿Por qué Windows me avisa cuando la instalo?</summary><p>El instalador MSI todavía no tiene firma digital. Descargalo desde <a href="https://github.com/Brun02005/WaveLoad/releases/latest">la versión oficial en GitHub</a>, donde también podés verificar su SHA-256.</p></details>
   </div>
  </div>
 </section>
@@ -351,7 +351,7 @@ footer a{color:var(--ink2)}
    <h2>Tu próximo set empieza con un link.</h2>
    <p>Bajá WaveLoad, pegá una playlist y fijate qué orden te propone.</p>
   </div>
-  <a class="btn js-download" href="#descargar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12m0 0-5-5m5 5 5-5M5 20h14"/></svg>Descargar para Windows</a>
+  <a class="btn" href="https://github.com/Brun02005/WaveLoad/releases/latest/download/WaveLoad-Setup-x64.msi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12m0 0-5-5m5 5 5-5M5 20h14"/></svg>Descargar para Windows</a>
  </div>
 </section>
 
@@ -367,10 +367,6 @@ footer a{color:var(--ink2)}
 
 <script>
 {
-// Adónde lleva "Descargar". Cuando haya un instalador publicado, va su link acá.
-const DOWNLOAD_URL = "";
-if (DOWNLOAD_URL) for (const a of document.querySelectorAll(".js-download")) a.href = DOWNLOAD_URL;
-
 // Riel de onda de "Cómo funciona": barras como las de la Consola, cuatro paradas.
 const rail = document.getElementById("rail");
 const drawRail = () => {
