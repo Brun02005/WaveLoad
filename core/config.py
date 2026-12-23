@@ -92,15 +92,13 @@ def ensure_writable_dir(directory: Path) -> bool:
 
 
 def _preferred_base_dir() -> Path:
-    """Directory next to the executable (frozen) or the project root (dev).
-
-    When frozen by PyInstaller, ``__file__`` points inside the ephemeral
-    _MEIPASS extraction dir that is wiped on exit — so persistent data must
-    instead live next to the executable (portable-app style). In dev, it's the
-    project root.
-    """
+    """Keep installed data outside the MSI tree, preserving portable libraries."""
     if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent
+        folder = Path(sys.executable).resolve().parent
+        local = os.environ.get("LOCALAPPDATA")
+        if local and (folder / "_internal").is_dir() and not (folder / "waveload_library.db").exists():
+            return Path(local) / APP_FOLDER_NAME
+        return folder
     return Path(__file__).resolve().parent.parent
 
 

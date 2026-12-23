@@ -20,7 +20,7 @@ logger = logging.getLogger("waveload.main")
 
 def _setup_logging() -> None:
     """Writes to waveload_error.log next to the persistent data (project
-    root in dev, next to the .exe when frozen — or wherever core.config
+    root in dev, user data directory when installed — or wherever core.config
     fell back to if that location wasn't writable). If even resolving that
     location fails, falls back to the OS temp dir so a startup error is
     always logged and shown, never a bare unhandled traceback.
